@@ -51,8 +51,8 @@ service cloud.firestore {
       }
       // 'checked' (shown as "AI-screened") must match the stored numbers; so must 'refuted'.
       function verdictMatchesNumbers() {
-        return (d().status == 'checked' && d().eHullMeV <= 50 && d().imaginaryModes == 0)
-          || (d().status == 'refuted' && (d().eHullMeV > 50 || d().imaginaryModes > 0));
+        return (d().status == 'checked' && d().eHullMeV <= 50 && d().imaginaryModes == 0 && d().predictedTcK >= 293)
+          || (d().status == 'refuted' && (d().eHullMeV > 50 || d().imaginaryModes > 0 || d().predictedTcK < 293));
       }
 
       // Create: Gemini agent proposes a candidate (open conjecture, or leased to the creator).

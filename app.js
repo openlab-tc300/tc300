@@ -353,20 +353,23 @@ async function archiveToGraveyard(unitId, formula, stage, summary) {
   }
 }
 
-function screenVerdict(eHull, imag) {
-  const passed = eHull <= 50 && imag === 0;
-  const stage = eHull > 50 ? 'Unstable (E_hull > 50 meV)' : 'Imaginary phonon modes';
+// A candidate passes only if it meets all the site's stated targets (0 GPa is implied by the program).
+function screenVerdict(eHull, imag, tc) {
+  const passed = eHull <= 50 && imag === 0 && tc >= 293;
+  const stage = eHull > 50 ? 'Unstable (E_hull > 50 meV)'
+    : imag > 0 ? 'Imaginary phonon modes'
+    : 'Tc below the 293 K target';
   return { passed, status: passed ? 'checked' : 'refuted', stage };
 }
 function screenLog(by, eHull, imag, tc, how) {
-  const v = screenVerdict(eHull, imag);
+  const v = screenVerdict(eHull, imag, tc);
   return [
     `AI-screened, unverified: no DFT/phonon calculation was run here.`,
     `Screened by ${by} using ${how}.`,
     `E_hull = ${eHull} meV/atom: ${eHull <= 50 ? 'within' : 'above'} the 50 meV limit.`,
     `Imaginary phonon modes = ${imag}: ${imag === 0 ? 'none reported' : 'unstable lattice'}.`,
     `Estimated Tc = ${tc} K (${tc >= 293 ? 'at or above' : 'below'} the 293 K target).`,
-    `Verdict: ${v.passed ? 'passes the stability screen (AI-screened)' : 'refuted'}.`,
+    `Verdict: ${v.passed ? 'meets all targets on these numbers (AI-screened)' : 'refuted: ' + v.stage}.`,
   ].join('\n');
 }
 
@@ -392,7 +395,7 @@ async function releaseLease(unitId) {
 }
 
 async function submitScreen(unitId, nums, log) {
-  const v = screenVerdict(nums.eHullMeV, nums.imaginaryModes);
+  const v = screenVerdict(nums.eHullMeV, nums.imaginaryModes, nums.predictedTcK);
   await updateDoc(pubDoc('candidates', unitId), {
     status: v.status,
     eHullMeV: nums.eHullMeV,
