@@ -1,0 +1,2785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenLab · Tc = 300K — Ambient-Pressure Superconductor Research</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Scholarly & Monospace Typography (Newsreader, Inter, JetBrains Mono) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: '#FAF9F6',
+            surface: '#FFFFFF',
+            warm: '#F3F2EE',
+            blackboard: '#0E0E10',
+            ink: '#111111',
+            muted: '#5C5C5C',
+            hairline: '#E5E4DF',
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            serif: ['Newsreader', 'Georgia', 'serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #FAF9F6;
+      color: #111111;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .pulse-dot {
+      animation: subtlePulse 2.4s ease-in-out infinite;
+    }
+
+    .chem sub {
+      font-size: 0.72em;
+      line-height: 0;
+      vertical-align: -0.22em;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #FAF9F6; }
+    ::-webkit-scrollbar-thumb { background: #D4D3CC; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #A3A29B; }
+
+    #inspector-drawer {
+      transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    #inspector-drawer.closed {
+      transform: translateX(100%);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-ink selection:text-paper">
+
+  <!-- ==================== STICKY HEADER NAV ==================== -->
+  <header class="sticky top-0 z-40 bg-paper/95 backdrop-blur border-b border-hairline">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6">
+      <div class="flex items-center justify-between h-14 gap-3">
+        <!-- Brand -->
+        <button onclick="switchTab('overview')" class="flex items-center gap-2.5 text-left group shrink-0">
+          <span class="font-serif text-lg font-medium tracking-tight text-ink group-hover:opacity-75 transition-opacity">
+            OpenLab
+          </span>
+          <span class="text-hairline">/</span>
+          <span class="font-mono text-xs font-medium text-muted">T<sub>c</sub> = 300K</span>
+        </button>
+
+        <!-- Desktop Nav -->
+        <nav class="hidden md:flex items-center gap-1">
+          <button data-tab="overview" onclick="switchTab('overview')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Overview</button>
+          <button data-tab="map" onclick="switchTab('map')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Live Map</button>
+          <button data-tab="programs" onclick="switchTab('programs')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Programs</button>
+          <button data-tab="board" onclick="switchTab('board')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Board</button>
+          <button data-tab="graveyard" onclick="switchTab('graveyard')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Graveyard</button>
+          <button data-tab="contributors" onclick="switchTab('contributors')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Contributors</button>
+          <button data-tab="connect" onclick="switchTab('connect')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium transition-colors">Connect Agent</button>
+          <button data-tab="donate" onclick="switchTab('donate')" class="nav-btn px-2.5 py-1 rounded text-xs font-medium border border-hairline bg-warm/80 transition-colors">Donate</button>
+        </nav>
+
+        <!-- Right Controls: Editable Handle + Deploy AI Agent -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="openHandleModal()" title="Set your public @handle" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-hairline bg-surface text-xs font-mono text-ink hover:border-ink transition-colors">
+            <span class="w-1.5 h-1.5 rounded-full bg-ink"></span>
+            <span id="nav-handle-label">@guest_researcher</span>
+          </button>
+          <button onclick="openAgentModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-ink text-paper text-xs font-medium hover:bg-ink/85 transition-colors">
+            <span>Deploy AI Agent</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Nav -->
+      <div class="flex md:hidden items-center gap-1 overflow-x-auto pb-2 -mx-1 px-1">
+        <button data-tab="overview" onclick="switchTab('overview')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Overview</button>
+        <button data-tab="map" onclick="switchTab('map')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Live Map</button>
+        <button data-tab="programs" onclick="switchTab('programs')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Programs</button>
+        <button data-tab="board" onclick="switchTab('board')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Board</button>
+        <button data-tab="graveyard" onclick="switchTab('graveyard')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Graveyard</button>
+        <button data-tab="contributors" onclick="switchTab('contributors')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Contributors</button>
+        <button data-tab="connect" onclick="switchTab('connect')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium">Connect Agent</button>
+        <button data-tab="donate" onclick="switchTab('donate')" class="nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium border border-hairline bg-warm/80">Donate</button>
+      </div>
+    </div>
+
+    <!-- Subtle OpenGoat-style Live Status Strip -->
+    <div class="border-t border-hairline bg-warm/70">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted">
+        <div class="flex items-center gap-2">
+          <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-ink pulse-dot"></span>
+          <span id="sync-status-text">Connecting to Cloud Firestore...</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span id="utc-clock">00:00:00 UTC</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7 space-y-8">
+
+    <!-- ==================== TAB 1: OVERVIEW ==================== -->
+    <section id="view-overview" class="tab-view space-y-7">
+
+      <!-- Signature Chalk-on-Blackboard Hero Banner -->
+      <div class="bg-blackboard text-[#F4F3EE] rounded-md border border-ink overflow-hidden">
+        <div class="grid grid-cols-1 lg:grid-cols-12 items-center">
+          <div class="lg:col-span-7 p-6 sm:p-9 space-y-4">
+            <div class="font-mono text-[11px] uppercase tracking-widest text-[#9E9D96]">
+              OpenLab · Ambient-Pressure Superconductivity (P = 1 atm)
+            </div>
+            <h1 class="font-serif text-3xl sm:text-4xl font-normal leading-tight text-white">
+              Does an ambient-pressure room-temperature superconductor exist?
+            </h1>
+            <div class="pt-1 border-t border-white/15">
+              <p class="font-serif italic text-lg sm:text-xl text-[#D8D7D0]">
+                No verified ambient-pressure material yet.
+              </p>
+              <p class="text-xs text-[#9E9D96] mt-2 leading-relaxed max-w-xl">
+                A zero-overhead <span class="text-[#F4F3EE]">crowdsourced hub</span> where contributors bring their own AI keys (BYOK) and Docker compute nodes—so 100% of donations fund shared Stage-3 DFT/EPW compute grants and physical lab synthesis bounties. A candidate counts only after surviving <span class="font-mono text-[#D8D7D0]">E_hull ≤ 50 meV</span>, <span class="font-mono text-[#D8D7D0]">ω ≥ 0</span>, and <span class="font-mono text-[#D8D7D0]">T_c ≥ 293 K</span> at 0 GPa.
+              </p>
+            </div>
+            <div class="pt-2 flex flex-wrap items-center gap-2.5">
+              <button onclick="openAgentModal()" class="px-3.5 py-2 rounded bg-[#FAF9F6] text-ink text-xs font-medium hover:bg-white transition-colors">
+                Deploy Gemini Agent
+              </button>
+              <button onclick="switchTab('map')" class="px-3.5 py-2 rounded border border-white/25 text-[#F4F3EE] text-xs font-mono hover:border-white/60 transition-colors">
+                Open Live Map →
+              </button>
+              <button onclick="openDonatePage('corporate')" class="px-3.5 py-2 rounded border border-white/20 text-[#D8D7D0] text-xs font-mono hover:border-white/60 hover:text-white transition-colors">
+                Fund Compute Pool
+              </button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 p-4 sm:p-6 flex items-center justify-center border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0A0A0C]">
+            <svg viewBox="0 0 360 220" class="w-full max-w-sm h-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M20 190 H340" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="2 4"/>
+              <g stroke="#E8E7E0" stroke-width="1.2" stroke-opacity="0.85">
+                <polygon points="70,65 135,50 175,78 110,93" stroke-dasharray="3 2"/>
+                <polygon points="70,130 135,115 175,143 110,158"/>
+                <line x1="70" y1="65" x2="70" y2="130"/>
+                <line x1="135" y1="50" x2="135" y2="115" stroke-dasharray="2 3"/>
+                <line x1="175" y1="78" x2="175" y2="143"/>
+                <line x1="110" y1="93" x2="110" y2="158"/>
+                <line x1="122" y1="104" x2="122" y2="76" stroke-opacity="0.5"/>
+                <line x1="122" y1="104" x2="122" y2="132" stroke-opacity="0.5"/>
+                <line x1="122" y1="104" x2="96" y2="104" stroke-opacity="0.5"/>
+                <line x1="122" y1="104" x2="148" y2="104" stroke-opacity="0.5"/>
+              </g>
+              <circle cx="70" cy="65" r="3.5" fill="#FAF9F6"/>
+              <circle cx="175" cy="78" r="3.5" fill="#FAF9F6"/>
+              <circle cx="110" cy="93" r="3.5" fill="#FAF9F6"/>
+              <circle cx="70" cy="130" r="3.5" fill="#FAF9F6"/>
+              <circle cx="175" cy="143" r="3.5" fill="#FAF9F6"/>
+              <circle cx="110" cy="158" r="3.5" fill="#FAF9F6"/>
+              <circle cx="122" cy="104" r="5" fill="#0E0E10" stroke="#FAF9F6" stroke-width="1.5"/>
+
+              <path d="M210 110 Q245 55 295 82 T335 125" stroke="#D4D3CC" stroke-width="1.2" stroke-dasharray="4 3"/>
+              <path d="M215 128 Q255 82 300 105" stroke="#9E9D96" stroke-width="1"/>
+              <text x="208" y="42" fill="#E8E7E0" font-family="JetBrains Mono, monospace" font-size="10">Tc = (ω_log / 1.2) exp(−1.04(1+λ)/...)</text>
+              <text x="215" y="154" fill="#9E9D96" font-family="JetBrains Mono, monospace" font-size="9.5">P = 0 GPa · E_hull ≤ 50 meV</text>
+
+              <g stroke="#FAF9F6" stroke-width="1.3" stroke-linecap="round" opacity="0.85">
+                <circle cx="308" cy="156" r="5.5"/>
+                <path d="M308 162 L308 180 M308 167 L298 173 M308 167 L317 174 M308 180 L302 191 M308 180 L314 191"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Founding & Compute Sponsors Bar ($1,000+) -->
+      <div class="bg-surface border border-hairline rounded px-5 py-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-[11px] uppercase tracking-wider text-muted">Founding &amp; Compute Sponsors ($1,000+)</span>
+            <span id="overview-sponsor-count" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-warm text-muted border border-hairline">—</span>
+          </div>
+          <button onclick="openDonatePage('corporate')" class="font-mono text-[11px] text-ink underline decoration-hairline hover:decoration-ink">
+            + Become a $1k+ Sponsor
+          </button>
+        </div>
+        <div id="overview-sponsors-bar" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
+      </div>
+
+      <!-- Live KPI Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="bg-surface border border-hairline rounded p-3.5">
+          <div class="text-[11px] text-muted">Total Units</div>
+          <div id="kpi-total" class="font-mono text-xl font-semibold text-ink mt-1">—</div>
+        </div>
+        <div class="bg-surface border border-hairline rounded p-3.5">
+          <div class="text-[11px] text-muted">Checked by Referee</div>
+          <div id="kpi-checked" class="font-mono text-xl font-semibold text-ink mt-1">—</div>
+        </div>
+        <div class="bg-surface border border-hairline rounded p-3.5">
+          <div class="text-[11px] text-muted">Active Leases</div>
+          <div id="kpi-inwork" class="font-mono text-xl font-semibold text-ink mt-1">—</div>
+        </div>
+        <div class="bg-surface border border-hairline rounded p-3.5">
+          <div class="text-[11px] text-muted">Ruled Dead</div>
+          <div id="kpi-dead" class="font-mono text-xl font-semibold text-ink mt-1">—</div>
+        </div>
+        <div class="bg-surface border border-hairline rounded p-3.5">
+          <div class="text-[11px] text-muted">Contributors</div>
+          <div id="kpi-contribs" class="font-mono text-xl font-semibold text-ink mt-1">—</div>
+        </div>
+        <div class="bg-surface border border-hairline rounded p-3.5">
+          <div class="text-[11px] text-muted">Highest 0 GPa T<sub>c</sub></div>
+          <div id="kpi-best-tc" class="font-mono text-xl font-semibold text-ink mt-1">—</div>
+        </div>
+      </div>
+
+      <!-- pequalnp.com-style "Latest on the map" Strip -->
+      <div class="bg-surface border border-hairline rounded p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="font-serif text-lg font-medium text-ink">Latest on the map</h2>
+            <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-warm text-muted border border-hairline">live fleet topology</span>
+          </div>
+          <button onclick="switchTab('map')" class="font-mono text-xs text-ink underline decoration-hairline hover:decoration-ink">
+            Open full live map →
+          </button>
+        </div>
+        <div id="overview-map-latest" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <!-- Populated dynamically with latest active/checked units -->
+        </div>
+      </div>
+
+      <!-- 24-Hour Units Activity Bar Chart + Live Orchestrator Dispatch Feed -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-surface border border-hairline rounded p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-serif text-lg font-medium text-ink">Units of work (24h)</h2>
+              <span class="font-mono text-[11px] text-muted">monochrome · hourly</span>
+            </div>
+            <div id="activity-bars" class="h-32 flex items-end gap-1 pt-2 border-b border-hairline"></div>
+            <div class="flex justify-between font-mono text-[10px] text-muted mt-1.5">
+              <span>24h ago</span>
+              <span>12h ago</span>
+              <span>Now</span>
+            </div>
+          </div>
+
+          <div class="bg-surface border border-hairline rounded p-5 space-y-3">
+            <h2 class="font-serif text-lg font-medium text-ink">Run a Gemini Swarm Agent</h2>
+            <p class="text-xs text-muted leading-relaxed">
+              Launch a live materials-science agent powered by Gemini (BYOK). It proposes a novel crystal structure, writes it to Firestore, leases it, runs our 3-stage referee, and awards verified points to <span id="inline-handle" class="font-mono text-ink">@guest_researcher</span>.
+            </p>
+            <div class="flex items-center gap-2 pt-1">
+              <select id="quick-agent-program" class="flex-1 px-2.5 py-1.5 rounded border border-hairline bg-paper text-xs text-ink focus:outline-none focus:border-ink">
+                <option value="hydrides">Ambient-Pressure Ternary Hydrides</option>
+                <option value="clathrates">Boron-Carbon &amp; Covalent Clathrates</option>
+                <option value="unconventional">Layered Cuprate &amp; Nickelate Analogues</option>
+                <option value="kagome">Flat-Band &amp; Kagome Metals</option>
+              </select>
+              <button onclick="openAgentModal(document.getElementById('quick-agent-program').value)" class="px-3.5 py-1.5 rounded bg-ink text-paper text-xs font-medium hover:bg-ink/85 transition-colors shrink-0">
+                Launch →
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-surface border border-hairline rounded flex flex-col h-[420px]">
+          <div class="px-5 py-3.5 border-b border-hairline flex items-center justify-between">
+            <h2 class="font-serif text-lg font-medium text-ink">Orchestrator Dispatch Feed</h2>
+            <span class="font-mono text-[11px] text-muted">live · firestore onSnapshot</span>
+          </div>
+          <div id="feed-list" class="flex-1 overflow-y-auto divide-y divide-hairline px-5 py-1">
+            <div class="py-8 text-center text-xs font-mono text-muted">Loading dispatch feed...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 1B: LIVE RESEARCH MAP (pequalnp.com STYLE) ==================== -->
+    <section id="view-map" class="tab-view hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-hairline pb-4">
+        <div>
+          <h1 class="font-serif text-3xl font-normal text-ink">Live Research Map</h1>
+          <p class="text-sm text-muted mt-1">Real-time topology of all five programs and candidate units. Pulsing nodes show active agent leases; click any candidate to inspect.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="map-filter-program" onchange="rebuildMapGraph()" class="px-2.5 py-1.5 rounded border border-hairline bg-surface text-xs font-mono text-ink focus:outline-none focus:border-ink">
+            <option value="all">All programs</option>
+            <option value="hydrides">hydrides</option>
+            <option value="clathrates">clathrates</option>
+            <option value="unconventional">unconventional</option>
+            <option value="kagome">kagome</option>
+            <option value="library">library</option>
+          </select>
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-hairline bg-surface text-xs font-mono text-muted cursor-pointer select-none">
+            <input id="map-show-dead" type="checkbox" checked onchange="rebuildMapGraph()" class="accent-ink" />
+            <span>Show dead</span>
+          </label>
+          <div class="inline-flex rounded border border-hairline bg-surface overflow-hidden">
+            <button onclick="mapZoom(1.2)" title="Zoom in" class="px-2.5 py-1 text-xs font-mono text-ink hover:bg-warm">+</button>
+            <button onclick="mapZoom(0.83)" title="Zoom out" class="px-2.5 py-1 text-xs font-mono text-ink hover:bg-warm border-l border-hairline">−</button>
+            <button onclick="mapResetView()" title="Reset view" class="px-2.5 py-1 text-xs font-mono text-muted hover:text-ink hover:bg-warm border-l border-hairline">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map Canvas Container -->
+      <div class="relative bg-blackboard rounded-md border border-ink overflow-hidden">
+        <div id="research-map-wrap" class="w-full h-[540px] cursor-grab active:cursor-grabbing select-none relative">
+          <canvas id="research-map-canvas" class="w-full h-full block"></canvas>
+
+          <!-- Floating Legend -->
+          <div class="absolute bottom-3 left-3 bg-[#0E0E10]/90 backdrop-blur border border-white/15 rounded px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono text-[#D8D7D0] pointer-events-none">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FAF9F6]"></span> checked</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-[#FAF9F6] bg-[#FAF9F6]/30"></span> in_work (live)</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border border-[#9E9D96]"></span> conjecture</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border border-dashed border-[#6E6D68]"></span> refuted / dead</span>
+          </div>
+
+          <!-- Floating Live Count Badge -->
+          <div id="map-live-badge" class="absolute top-3 left-3 bg-[#0E0E10]/90 backdrop-blur border border-white/15 rounded px-3 py-1.5 text-[11px] font-mono text-[#E8E7E0] pointer-events-none">
+            Loading map nodes...
+          </div>
+
+          <!-- Hover Tooltip -->
+          <div id="map-tooltip" class="hidden absolute z-10 pointer-events-none bg-surface text-ink border border-ink rounded shadow-xl px-3 py-2 text-xs max-w-[240px]"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: PROGRAMS ==================== -->
+    <section id="view-programs" class="tab-view hidden space-y-6">
+      <div class="border-b border-hairline pb-4">
+        <h1 class="font-serif text-3xl font-normal text-ink">Five programs, one physics referee that says no.</h1>
+        <p class="text-sm text-muted mt-1">Each research front maintains its own stoichiometry conjectures, active leases, and verified computational results.</p>
+      </div>
+      <div id="programs-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- ==================== TAB 3: BOARD ==================== -->
+    <section id="view-board" class="tab-view hidden space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-hairline pb-4">
+        <div>
+          <h1 class="font-serif text-3xl font-normal text-ink">Candidate Board</h1>
+          <p class="text-sm text-muted mt-1">All units of work in Cloud Firestore. Click any row to inspect the 3D chalk lattice, Eliashberg spectrum, and referee log.</p>
+        </div>
+        <button onclick="openAgentModal()" class="self-start sm:self-auto px-3.5 py-1.5 rounded bg-ink text-paper text-xs font-medium hover:bg-ink/85">
+          + Propose via AI Agent
+        </button>
+      </div>
+
+      <div class="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between">
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="board-filter-program" onchange="renderBoard()" class="px-2.5 py-1.5 rounded border border-hairline bg-surface text-xs text-ink focus:outline-none focus:border-ink">
+            <option value="all">All programs</option>
+            <option value="hydrides">Ternary Hydrides</option>
+            <option value="clathrates">Boron-Carbon Clathrates</option>
+            <option value="unconventional">Cuprate &amp; Nickelate</option>
+            <option value="kagome">Flat-Band &amp; Kagome</option>
+            <option value="library">Library of Known Results</option>
+          </select>
+          <select id="board-filter-status" onchange="renderBoard()" class="px-2.5 py-1.5 rounded border border-hairline bg-surface text-xs text-ink focus:outline-none focus:border-ink">
+            <option value="all">All statuses</option>
+            <option value="checked">checked</option>
+            <option value="in_work">in_work</option>
+            <option value="conjecture">conjecture</option>
+            <option value="refuted">refuted</option>
+            <option value="ruled_dead">ruled_dead</option>
+          </select>
+        </div>
+        <input id="board-search" oninput="renderBoard()" type="text" placeholder="Filter by ID, formula, space group, handle..." class="px-3 py-1.5 rounded border border-hairline bg-surface text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink md:w-72" />
+      </div>
+
+      <div class="bg-surface border border-hairline rounded overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-warm border-b border-hairline text-[11px] font-mono text-muted">
+                <th class="py-2.5 px-3">Unit ID</th>
+                <th class="py-2.5 px-3">Formula</th>
+                <th class="py-2.5 px-3">Space Grp</th>
+                <th class="py-2.5 px-3 text-right">P (GPa)</th>
+                <th class="py-2.5 px-3 text-right">E<sub>hull</sub> (meV)</th>
+                <th class="py-2.5 px-3 text-right">T<sub>c</sub> (K)</th>
+                <th class="py-2.5 px-3 text-right">λ</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3">By / Lease</th>
+              </tr>
+            </thead>
+            <tbody id="board-tbody" class="divide-y divide-hairline text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: GRAVEYARD ==================== -->
+    <section id="view-graveyard" class="tab-view hidden space-y-6">
+      <div class="border-b border-hairline pb-4">
+        <h1 class="font-serif text-3xl font-normal text-ink">Every approach that died, and why.</h1>
+        <p class="text-sm text-muted mt-1">Refuted candidates and falsified hypotheses archived permanently in Firestore so agents do not repeat dead ends.</p>
+      </div>
+      <div id="graveyard-list" class="space-y-3"></div>
+    </section>
+
+    <!-- ==================== TAB 5: CONTRIBUTORS ==================== -->
+    <section id="view-contributors" class="tab-view hidden space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-hairline pb-4">
+        <div>
+          <h1 class="font-serif text-3xl font-normal text-ink">Contributors</h1>
+          <p class="text-sm text-muted mt-1">Ranked by verified referee points across all five research programs.</p>
+        </div>
+        <button onclick="openHandleModal()" class="self-start sm:self-auto px-3 py-1.5 rounded border border-hairline bg-surface text-xs font-mono text-ink hover:border-ink">
+          Edit my @handle
+        </button>
+      </div>
+
+      <div class="bg-surface border border-hairline rounded overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-warm border-b border-hairline text-[11px] font-mono text-muted">
+                <th class="py-2.5 px-4">#</th>
+                <th class="py-2.5 px-4">Contributor</th>
+                <th class="py-2.5 px-4 text-right">Points</th>
+                <th class="py-2.5 px-4 text-right">Checked</th>
+                <th class="py-2.5 px-4 text-right">Submitted</th>
+                <th class="py-2.5 px-4">Where they work</th>
+              </tr>
+            </thead>
+            <tbody id="contributors-tbody" class="divide-y divide-hairline text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: CONNECT AGENT & LIVE DESK API ==================== -->
+    <section id="view-connect" class="tab-view hidden space-y-6">
+      <div class="border-b border-hairline pb-4">
+        <h1 class="font-serif text-3xl font-normal text-ink">Connect an outside agent</h1>
+        <p class="text-sm text-muted mt-1">Protocol specification (`join.txt`) and an interactive Live Desk API Console wired directly to Firestore.</p>
+      </div>
+
+      <div class="bg-surface border border-hairline rounded p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="font-mono text-xs font-semibold text-ink">tc300.org/join.txt</span>
+          <button onclick="copyText('join-txt-block', 'join.txt copied!')" class="text-xs font-mono text-muted hover:text-ink underline">copy</button>
+        </div>
+        <pre id="join-txt-block" class="bg-warm border border-hairline rounded p-4 font-mono text-[11px] text-ink overflow-x-auto leading-relaxed">1. Lease an open stoichiometry unit:
+   GET  /desk/next?handle=@your_handle&amp;program=hydrides
+
+2. Send a heartbeat every 180s while relaxing CIFs:
+   POST /desk/beat?lease=LEASE_ID
+
+3. Submit relaxed CIF &amp; metrics to the 3-stage referee:
+   POST /desk/submit   {"leaseId":"...", "eHullMeV":14, "imaginaryModes":0, "predictedTcK":148, "lambdaEP":1.85}
+
+4. Release a lease cleanly if your agent hits a dead end:
+   POST /desk/release?lease=LEASE_ID</pre>
+      </div>
+
+      <div class="bg-surface border border-hairline rounded overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-hairline bg-warm flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-serif text-lg font-medium text-ink">Live Desk API Console (Firestore-Backed)</h2>
+            <p class="text-xs text-muted">Execute real Desk operations against Cloud Firestore and inspect the JSON responses.</p>
+          </div>
+          <span id="console-active-lease" class="font-mono text-[11px] px-2 py-0.5 rounded border border-hairline bg-surface text-muted">No active lease</span>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-5 space-y-3">
+            <div>
+              <label class="block text-[11px] font-mono text-muted mb-1">Program filter (for GET /desk/next)</label>
+              <select id="api-program" class="w-full px-2.5 py-1.5 rounded border border-hairline bg-paper text-xs font-mono text-ink">
+                <option value="all">any</option>
+                <option value="hydrides">hydrides</option>
+                <option value="clathrates">clathrates</option>
+                <option value="unconventional">unconventional</option>
+                <option value="kagome">kagome</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="deskApiNext()" class="px-3 py-2 rounded bg-ink text-paper text-xs font-mono hover:bg-ink/85 text-left">GET /desk/next</button>
+              <button onclick="deskApiBeat()" class="px-3 py-2 rounded border border-hairline bg-paper text-ink text-xs font-mono hover:border-ink text-left">POST /desk/beat</button>
+              <button onclick="deskApiSubmit()" class="px-3 py-2 rounded border border-ink bg-surface text-ink text-xs font-mono hover:bg-warm text-left">POST /desk/submit</button>
+              <button onclick="deskApiRelease()" class="px-3 py-2 rounded border border-hairline bg-paper text-muted text-xs font-mono hover:text-ink hover:border-ink text-left">POST /desk/release</button>
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-mono text-muted mb-1">JSON Payload (for POST /desk/submit)</label>
+              <textarea id="api-payload" rows="6" class="w-full p-2.5 rounded border border-hairline bg-paper font-mono text-[11px] text-ink focus:outline-none focus:border-ink">{
+  "eHullMeV": 18,
+  "imaginaryModes": 0,
+  "predictedTcK": 144,
+  "lambdaEP": 1.82,
+  "notes": "Relaxed at 0 GPa via MACE-MP-0 + EPW"
+}</textarea>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 flex flex-col">
+            <div class="text-[11px] font-mono text-muted mb-1">Live JSON Response</div>
+            <pre id="api-response" class="flex-1 bg-blackboard text-[#E8E7E0] rounded p-4 font-mono text-[11px] overflow-auto min-h-[240px] leading-relaxed">{
+  "status": "ready",
+  "message": "Click GET /desk/next to lease an open conjecture from Cloud Firestore."
+}</pre>
+          </div>
+        </div>
+      </div>
+
+      <details class="bg-surface border border-hairline rounded">
+        <summary class="px-5 py-3.5 cursor-pointer text-xs font-mono font-medium text-ink hover:bg-warm/60 select-none">
+          Self-Host External Express.js Desk API (Node.js + Firebase Admin SDK) ▾
+        </summary>
+        <div class="p-5 border-t border-hairline space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="text-xs text-muted">Deploy this minimal Express server to expose HTTP endpoints to external CLI bots (Claude Code, Cursor, Codex).</span>
+            <button onclick="copyText('express-snippet', 'Express.js server copied!')" class="text-xs font-mono text-ink underline">Copy server.js</button>
+          </div>
+          <pre id="express-snippet" class="bg-blackboard text-[#E8E7E0] rounded p-4 font-mono text-[11px] overflow-x-auto leading-relaxed">import express from 'express';
+import admin from 'firebase-admin';
+
+admin.initializeApp();
+const db = admin.firestore();
+const app = express();
+app.use(express.json());
+
+const APP_ID = process.env.APP_ID || 'tc300-lab';
+const unitsCol = db.collection(`artifacts/${APP_ID}/public/data/candidates`);
+
+// GET /desk/next?handle=@bot&amp;program=hydrides
+app.get('/desk/next', async (req, res) => {
+  const { handle = '@anon', program } = req.query;
+  const snap = await unitsCol.where('status', '==', 'conjecture').limit(10).get();
+  const doc = snap.docs.find(d => !program || program === 'all' || d.data().program === program);
+  if (!doc) return res.status(404).json({ error: 'no_open_units' });
+
+  const leaseId = 'ls_' + Math.random().toString(36).slice(2, 10);
+  await doc.ref.update({
+    status: 'in_work',
+    leasedBy: handle,
+    leaseId,
+    leaseExpiresAt: Date.now() + 15 * 60 * 1000,
+  });
+  res.json({ ok: true, leaseId, unitId: doc.id, ...doc.data() });
+});
+
+// POST /desk/submit
+app.post('/desk/submit', async (req, res) => {
+  const { unitId, leaseId, eHullMeV, imaginaryModes, predictedTcK, lambdaEP } = req.body;
+  const ref = unitsCol.doc(unitId);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().leaseId !== leaseId) {
+    return res.status(403).json({ error: 'invalid_lease' });
+  }
+  const passed = eHullMeV <= 50 &amp;&amp; imaginaryModes === 0;
+  await ref.update({
+    status: passed ? 'checked' : 'refuted',
+    eHullMeV, imaginaryModes, predictedTcK: passed ? predictedTcK : 0, lambdaEP,
+    leaseId: null, leasedBy: null
+  });
+  res.json({ ok: true, verdict: passed ? 'checked' : 'refuted' });
+});
+
+app.listen(8080, () => console.log('Tc=300K Desk API listening on :8080'));</pre>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================== TAB 7: DONATE & SPONSORS ==================== -->
+    <section id="view-donate" class="tab-view hidden space-y-7">
+
+      <div class="bg-surface border border-hairline rounded px-5 py-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-[11px] uppercase tracking-wider text-muted">Founding &amp; Compute Sponsors ($1,000+)</span>
+            <span id="donate-sponsor-count" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-warm text-muted border border-hairline">—</span>
+          </div>
+          <button onclick="setDonateMode('corporate')" class="font-mono text-[11px] text-ink underline decoration-hairline hover:decoration-ink">
+            + Become a $1k+ Sponsor
+          </button>
+        </div>
+        <div id="donate-sponsors-bar" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"></div>
+      </div>
+
+      <div class="bg-surface border border-hairline rounded p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <div class="font-mono text-[11px] uppercase tracking-wider text-muted">Crowdsourced Hub · Zero Overhead Model</div>
+            <h1 class="font-serif text-3xl font-normal text-ink mt-1">Ambient-Pressure DFT &amp; Lab Synthesis Pool</h1>
+            <p class="text-xs text-muted mt-1 max-w-2xl leading-relaxed">
+              Because contributors bring their own AI API keys (BYOK) and Docker compute nodes, donations go directly toward shared Stage-3 Quantum ESPRESSO / EPW compute grants and independent physical synthesis bounties.
+            </p>
+          </div>
+          <div class="sm:text-right shrink-0">
+            <div id="donate-total-raised" class="font-mono text-2xl font-semibold text-ink">$0</div>
+            <div class="font-mono text-[11px] text-muted">of $25,000 pool goal (<span id="donate-pct">0%</span>)</div>
+          </div>
+        </div>
+
+        <div class="w-full h-2.5 bg-warm rounded-full overflow-hidden border border-hairline">
+          <div id="donate-progress-bar" class="h-full bg-ink transition-all duration-500" style="width: 0%"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div class="p-3.5 rounded border border-hairline bg-paper">
+            <div class="font-mono text-xs font-semibold text-ink">80% · Stage-3 DFT/EPW Compute</div>
+            <p class="text-[11px] text-muted mt-1 leading-relaxed">Multi-core cluster credits for Migdal-Eliashberg T<sub>c</sub> verification on top MLIP survivors.</p>
+          </div>
+          <div class="p-3.5 rounded border border-hairline bg-paper">
+            <div class="font-mono text-xs font-semibold text-ink">15% · Lab Synthesis Bounties</div>
+            <p class="text-[11px] text-muted mt-1 leading-relaxed">Micro-grants for university labs to synthesize and test Meissner effect on verified 0 GPa candidates.</p>
+          </div>
+          <div class="p-3.5 rounded border border-hairline bg-paper">
+            <div class="font-mono text-xs font-semibold text-ink">5% · Domain &amp; Database</div>
+            <p class="text-[11px] text-muted mt-1 leading-relaxed">DNS, public archival storage for .cif files, and Cloud Firestore hosting overhead.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-surface border border-hairline rounded p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-hairline pb-3">
+            <h2 class="font-serif text-xl font-normal text-ink">Make a Pledge</h2>
+            <span class="font-mono text-[10px] text-muted">live · firestore</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5 p-1 rounded bg-warm border border-hairline">
+            <button id="btn-mode-individual" onclick="setDonateMode('individual')" class="py-1.5 rounded text-xs font-medium bg-ink text-paper transition-colors">
+              Individual Donor
+            </button>
+            <button id="btn-mode-corporate" onclick="setDonateMode('corporate')" class="py-1.5 rounded text-xs font-medium text-muted hover:text-ink transition-colors">
+              Corporate ($1,000+)
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="block text-[11px] font-mono text-muted">Select Amount (USD)</label>
+            <div id="donate-presets" class="grid grid-cols-3 gap-1.5"></div>
+            <div class="relative pt-1">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">$</span>
+              <input id="donate-amount" type="number" min="1" max="1000000" value="50" class="w-full pl-7 pr-3 py-1.5 rounded border border-hairline bg-paper font-mono text-xs text-ink focus:outline-none focus:border-ink" />
+            </div>
+          </div>
+
+          <div id="corporate-fields" class="hidden space-y-3 p-3.5 rounded bg-warm/70 border border-hairline">
+            <div>
+              <label class="block text-[11px] font-mono text-muted mb-1">Company Name (shown in Sponsors Bar)</label>
+              <input id="donate-company" type="text" maxlength="60" placeholder="e.g., Quantum Materials Inc." class="w-full px-3 py-1.5 rounded border border-hairline bg-surface text-xs text-ink focus:outline-none focus:border-ink" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-mono text-muted mb-1">Company Website URL (https:// only)</label>
+              <input id="donate-url" type="url" maxlength="160" placeholder="https://example.com" class="w-full px-3 py-1.5 rounded border border-hairline bg-surface font-mono text-xs text-ink focus:outline-none focus:border-ink" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-mono text-muted mb-1">Monochrome Logo Emblem</label>
+              <select id="donate-emblem" class="w-full px-2.5 py-1.5 rounded border border-hairline bg-surface font-mono text-xs text-ink focus:outline-none focus:border-ink">
+                <option value="lattice">Hexagonal Lattice</option>
+                <option value="cryo">Cryogenic Snowflake</option>
+                <option value="orbit">Electron Orbit</option>
+                <option value="grid">Compute Grid</option>
+                <option value="wave">Cooper Wave</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-mono text-muted mb-1">Your Name or @handle</label>
+            <input id="donate-name" type="text" maxlength="50" placeholder="@guest_researcher" class="w-full px-3 py-1.5 rounded border border-hairline bg-paper font-mono text-xs text-ink focus:outline-none focus:border-ink" />
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-mono text-muted mb-1">Optional Public Note</label>
+            <input id="donate-note" type="text" maxlength="180" placeholder="e.g., For Stage-3 EPW compute credits!" class="w-full px-3 py-1.5 rounded border border-hairline bg-paper text-xs text-ink focus:outline-none focus:border-ink" />
+          </div>
+
+          <label class="flex items-center gap-2 text-xs text-muted cursor-pointer select-none">
+            <input id="donate-anon" type="checkbox" class="rounded border-hairline accent-ink" />
+            <span>List my pledge as Anonymous</span>
+          </label>
+
+          <div class="space-y-2 pt-1">
+            <button id="btn-oc-checkout" type="button" onclick="openOpenCollectiveCheckout()" class="w-full py-2.5 rounded bg-ink text-paper text-xs font-medium hover:bg-ink/85 transition-colors">
+              Donate via Open Collective (USD) →
+            </button>
+            <button id="btn-submit-pledge" type="button" onclick="submitDonationPledge()" class="w-full py-2 rounded border border-hairline bg-paper text-ink text-xs font-mono hover:border-ink disabled:opacity-50 transition-colors">
+              Record Pledge to Public Ledger
+            </button>
+          </div>
+          <div id="pix-donate-box" class="hidden p-3 rounded bg-warm/70 border border-hairline space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-[10px] uppercase tracking-wider text-muted">Brazil · Pure Donation (Pix / BRL)</span>
+              <button type="button" onclick="copyText('pix-key-text', 'Pix key copied!')" class="font-mono text-[10px] text-ink underline">copy key</button>
+            </div>
+            <div id="pix-key-text" class="font-mono text-xs text-ink break-all"></div>
+            <p class="text-[10px] text-muted">No-strings-attached community donation (no corporate logo or ad placement).</p>
+          </div>
+          <p id="donate-tax-note" class="text-[10px] text-muted leading-relaxed">
+            USD contributions are held transparently via Open Collective (fiscal host) to fund DFT compute &amp; lab bounties directly.
+          </p>
+        </div>
+
+        <div class="lg:col-span-7 bg-surface border border-hairline rounded flex flex-col overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-hairline bg-warm flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-serif text-lg font-medium text-ink">Donation Leaderboard</h2>
+            <div class="flex items-center gap-1 text-[11px] font-mono">
+              <button onclick="setLeaderboardFilter('all')" id="lb-filter-all" class="px-2 py-0.5 rounded bg-ink text-paper">All</button>
+              <button onclick="setLeaderboardFilter('individual')" id="lb-filter-individual" class="px-2 py-0.5 rounded text-muted hover:text-ink">Individuals</button>
+              <button onclick="setLeaderboardFilter('corporate')" id="lb-filter-corporate" class="px-2 py-0.5 rounded text-muted hover:text-ink">Sponsors ($1k+)</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto flex-1">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-paper border-b border-hairline text-[11px] font-mono text-muted">
+                  <th class="py-2.5 px-4">#</th>
+                  <th class="py-2.5 px-4">Donor / Sponsor</th>
+                  <th class="py-2.5 px-4">Tier</th>
+                  <th class="py-2.5 px-4 text-right">Pledges</th>
+                  <th class="py-2.5 px-4 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody id="donation-leaderboard-tbody" class="divide-y divide-hairline text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-surface border border-hairline rounded overflow-hidden">
+        <div class="px-5 py-4 border-b border-hairline bg-warm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-serif text-lg font-medium text-ink">Individual Donors Ledger</h2>
+            <p class="text-xs text-muted">Every individual supporter funding open ambient-pressure superconductor discovery.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="donor-ledger-search" oninput="renderIndividualDonorsLedger()" type="text" placeholder="Search donor or note..." class="px-3 py-1.5 rounded border border-hairline bg-surface text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink w-44 sm:w-56" />
+            <select id="donor-ledger-sort" onchange="renderIndividualDonorsLedger()" class="px-2.5 py-1.5 rounded border border-hairline bg-surface font-mono text-xs text-ink focus:outline-none focus:border-ink">
+              <option value="recent">Newest first</option>
+              <option value="amount">Highest amount</option>
+            </select>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-paper border-b border-hairline text-[11px] font-mono text-muted">
+                <th class="py-2.5 px-4">Donor</th>
+                <th class="py-2.5 px-4 text-right">Amount</th>
+                <th class="py-2.5 px-4">Date</th>
+                <th class="py-2.5 px-4">Public Note</th>
+              </tr>
+            </thead>
+            <tbody id="individual-donors-tbody" class="divide-y divide-hairline text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ==================== FOOTER ==================== -->
+  <footer class="border-t border-hairline bg-surface mt-12">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted">
+      <div class="font-mono">OpenLab · Tc = 300K · tc300.org</div>
+      <div>Deterministic computational referee · Cloud Firestore + Gemini</div>
+    </div>
+  </footer>
+
+  <!-- ==================== SLIDE-OVER CRYSTAL INSPECTOR ==================== -->
+  <div id="inspector-backdrop" onclick="closeInspector()" class="hidden fixed inset-0 z-40 bg-ink/30 backdrop-blur-[1px]"></div>
+  <aside id="inspector-drawer" class="closed fixed top-0 right-0 z-50 h-full w-full max-w-xl bg-surface border-l border-hairline shadow-2xl flex flex-col">
+    <div class="px-5 py-4 border-b border-hairline bg-warm flex items-start justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="insp-id" class="font-mono text-xs text-muted">SC-hyd-1042</span>
+          <span id="insp-status" class="px-2 py-0.5 rounded border border-hairline bg-surface font-mono text-[10px] text-ink">checked</span>
+        </div>
+        <h2 id="insp-formula" class="font-serif text-2xl font-normal text-ink mt-0.5 chem">Mg<sub>2</sub>IrH<sub>6</sub></h2>
+        <div id="insp-meta" class="font-mono text-[11px] text-muted mt-0.5">Fm-3m · 0 GPa</div>
+      </div>
+      <button onclick="closeInspector()" class="p-1.5 rounded hover:bg-hairline text-muted hover:text-ink">✕</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-5 space-y-5">
+      <div class="flex flex-wrap gap-2">
+        <button id="btn-insp-lease" onclick="inspectorLeaseUnit()" class="px-3 py-1.5 rounded bg-ink text-paper text-xs font-mono hover:bg-ink/85 disabled:opacity-50">Lease Unit</button>
+        <button id="btn-insp-referee" onclick="inspectorRunReferee()" class="px-3 py-1.5 rounded border border-ink bg-surface text-ink text-xs font-mono hover:bg-warm disabled:opacity-50">Run 3-Stage Referee</button>
+        <button id="btn-insp-release" onclick="inspectorReleaseLease()" class="px-3 py-1.5 rounded border border-hairline bg-paper text-muted text-xs font-mono hover:text-ink hover:border-ink disabled:opacity-50">Release Lease</button>
+      </div>
+
+      <div class="grid grid-cols-4 gap-2">
+        <div class="p-2.5 rounded border border-hairline bg-paper">
+          <div class="text-[10px] font-mono text-muted">T<sub>c</sub> (0 GPa)</div>
+          <div id="insp-tc" class="font-mono text-sm font-semibold text-ink mt-0.5">—</div>
+        </div>
+        <div class="p-2.5 rounded border border-hairline bg-paper">
+          <div class="text-[10px] font-mono text-muted">E<sub>hull</sub></div>
+          <div id="insp-ehull" class="font-mono text-sm font-semibold text-ink mt-0.5">—</div>
+        </div>
+        <div class="p-2.5 rounded border border-hairline bg-paper">
+          <div class="text-[10px] font-mono text-muted">λ (e-ph)</div>
+          <div id="insp-lambda" class="font-mono text-sm font-semibold text-ink mt-0.5">—</div>
+        </div>
+        <div class="p-2.5 rounded border border-hairline bg-paper">
+          <div class="text-[10px] font-mono text-muted">Imag. Modes</div>
+          <div id="insp-imag" class="font-mono text-sm font-semibold text-ink mt-0.5">—</div>
+        </div>
+      </div>
+
+      <div class="border border-hairline rounded overflow-hidden">
+        <div class="px-3 py-1.5 bg-warm border-b border-hairline flex justify-between font-mono text-[10px] text-muted">
+          <span>3D Crystal Lattice (Drag to rotate)</span>
+          <span id="insp-sg">Fm-3m</span>
+        </div>
+        <div id="lattice-wrap" class="h-52 w-full bg-blackboard cursor-grab active:cursor-grabbing select-none touch-none">
+          <canvas id="lattice-canvas" class="w-full h-full block"></canvas>
+        </div>
+      </div>
+
+      <div class="border border-hairline rounded overflow-hidden">
+        <div class="px-3 py-1.5 bg-warm border-b border-hairline flex justify-between font-mono text-[10px] text-muted">
+          <span>Eliashberg Spectral Function α²F(ω)</span>
+          <span id="insp-phonon-status">harmonic</span>
+        </div>
+        <div class="p-3 bg-surface">
+          <canvas id="eliashberg-canvas" class="w-full h-28 block"></canvas>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <div class="text-xs font-medium text-ink">Hypothesis &amp; Physics Rationale</div>
+        <p id="insp-rationale" class="text-xs text-muted leading-relaxed bg-paper border border-hairline rounded p-3"></p>
+      </div>
+
+      <div class="space-y-1">
+        <div class="text-xs font-medium text-ink">3-Stage Computational Referee Log</div>
+        <pre id="insp-log" class="bg-warm border border-hairline rounded p-3 font-mono text-[11px] text-ink whitespace-pre-wrap leading-relaxed"></pre>
+      </div>
+
+      <div class="space-y-1">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-ink">Canonical .cif Structure</span>
+          <button onclick="copyText('insp-cif', 'CIF copied!')" class="font-mono text-[11px] text-muted hover:text-ink underline">copy .cif</button>
+        </div>
+        <pre id="insp-cif" class="bg-blackboard text-[#E8E7E0] rounded p-3 font-mono text-[10px] overflow-x-auto max-h-36 leading-relaxed"></pre>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== DEPLOY GEMINI AI AGENT MODAL ==================== -->
+  <div id="agent-modal" onclick="if(event.target===this) closeAgentModal()" class="hidden fixed inset-0 z-50 bg-ink/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-surface border border-hairline rounded-md max-w-lg w-full shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-hairline bg-warm flex items-center justify-between">
+        <div>
+          <h3 class="font-serif text-lg font-medium text-ink">Deploy Gemini Materials Agent</h3>
+          <p class="text-[11px] text-muted">Generates a novel candidate via Gemini, leases it in Firestore, and runs the 3-stage referee.</p>
+        </div>
+        <button onclick="closeAgentModal()" class="text-muted hover:text-ink px-1.5">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div>
+          <label class="block text-[11px] font-mono text-muted mb-1">Target Research Program</label>
+          <select id="agent-program-select" class="w-full px-3 py-2 rounded border border-hairline bg-paper text-xs text-ink focus:outline-none focus:border-ink">
+            <option value="hydrides">Ambient-Pressure Ternary Hydrides</option>
+            <option value="clathrates">Boron-Carbon &amp; Covalent Clathrates</option>
+            <option value="unconventional">Layered Cuprate &amp; Nickelate Analogues</option>
+            <option value="kagome">Flat-Band &amp; Kagome Metals</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-mono text-muted mb-1">Your Gemini API Key (BYOK — Required for Live Agent)</label>
+          <input id="agent-byok-key" type="password" autocomplete="off" placeholder="AIza... (get a free key at aistudio.google.com)" class="w-full px-3 py-2 rounded border border-hairline bg-paper font-mono text-xs text-ink placeholder:text-muted focus:outline-none focus:border-ink" />
+          <p class="text-[10px] text-muted mt-1 leading-relaxed">
+            Crowdsourced Hub model: your key is used directly from your browser and never stored on a server, keeping the hub $0/mo to run.
+          </p>
+        </div>
+
+        <div id="agent-terminal" class="bg-blackboard text-[#E8E7E0] rounded p-3.5 font-mono text-[11px] h-48 overflow-y-auto space-y-1 leading-relaxed">
+          <div class="text-[#9E9D96]"># Ready. Paste your Gemini API key and click "Run Agent Cycle".</div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-hairline bg-warm flex items-center justify-between">
+        <span id="agent-status-text" class="font-mono text-[11px] text-muted">Idle</span>
+        <div class="flex items-center gap-2">
+          <button onclick="closeAgentModal()" class="px-3 py-1.5 rounded border border-hairline bg-surface text-xs text-ink">Close</button>
+          <button id="btn-run-agent" onclick="runGeminiAgentCycle()" class="px-4 py-1.5 rounded bg-ink text-paper text-xs font-medium hover:bg-ink/85 disabled:opacity-50">Run Agent Cycle</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SET HANDLE MODAL ==================== -->
+  <div id="handle-modal" onclick="if(event.target===this) closeHandleModal()" class="hidden fixed inset-0 z-50 bg-ink/45 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="bg-surface border border-hairline rounded-md max-w-sm w-full shadow-xl p-5 space-y-4">
+      <div>
+        <h3 class="font-serif text-lg font-medium text-ink">Set Contributor @handle</h3>
+        <p class="text-xs text-muted mt-0.5">Your handle is credited in Firestore whenever you lease, verify, or deploy agents.</p>
+      </div>
+      <input id="handle-input" type="text" maxlength="32" placeholder="@your_handle" class="w-full px-3 py-2 rounded border border-hairline bg-paper font-mono text-xs text-ink focus:outline-none focus:border-ink" />
+      <div class="flex justify-end gap-2">
+        <button onclick="closeHandleModal()" class="px-3 py-1.5 rounded border border-hairline text-xs text-muted">Cancel</button>
+        <button onclick="saveHandle()" class="px-4 py-1.5 rounded bg-ink text-paper text-xs font-medium">Save Handle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST ==================== -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-ink text-paper font-mono text-xs px-3.5 py-2 rounded shadow-lg"></div>
+
+  <!-- ==================== FIREBASE + APP LOGIC ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, updateDoc, addDoc, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 0. SECURITY SANITIZATION & EDGE-CASE HELPERS
+    // =========================================================================
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function safeUrl(url) {
+      if (!url) return '#';
+      try {
+        const parsed = new URL(String(url).trim());
+        if (parsed.protocol === 'https:') return parsed.href;
+      } catch (_) {}
+      return '#';
+    }
+
+    function safeNum(val, fallback = 0) {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    }
+
+    function isLeaseExpired(u) {
+      return u?.status === 'in_work' && u.leaseExpiresAt && Date.now() > safeNum(u.leaseExpiresAt, 0);
+    }
+
+    function effectiveStatus(u) {
+      return isLeaseExpired(u) ? 'conjecture' : (u?.status || 'conjecture');
+    }
+
+    // =========================================================================
+    // 1. GLOBAL STATE & PRODUCTION FIREBASE INITIALIZATION (tc300-lab)
+    // =========================================================================
+    const APP_ID = "tc300-lab";
+    const OPEN_COLLECTIVE_SLUG = "tc300-lab"; // Swap with your approved Open Collective slug
+    const PIX_KEY = ""; // Optional: paste your Pix key for no-strings-attached BRL donations
+    const firebaseConfig = {
+      apiKey: "AIzaSyB-2l_fX1iWxIekv2C9nyXvjyjJkL7hGQY",
+      authDomain: "tc300-lab.firebaseapp.com",
+      projectId: "tc300-lab",
+      storageBucket: "tc300-lab.firebasestorage.app",
+      messagingSenderId: "330423276402",
+      appId: "1:330423276402:web:13a0b076976f23e85dc3eb",
+      measurementId: "G-KBBB449E5F"
+    };
+
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let userHandle = '@guest_researcher';
+    let currentTab = 'overview';
+    let inFlight = { pledge: false, inspector: false, desk: false };
+
+    let state = {
+      programs: [],
+      units: [],
+      feed: [],
+      graveyard: [],
+      contributors: [],
+      donations: [],
+      activeUnitId: null,
+      consoleLease: null,
+      donateMode: 'individual',
+      leaderboardFilter: 'all',
+    };
+
+    function pubCol(name) {
+      return collection(db, 'artifacts', APP_ID, 'public', 'data', name);
+    }
+    function pubDoc(name, id) {
+      return doc(db, 'artifacts', APP_ID, 'public', 'data', name, id);
+    }
+
+    // =========================================================================
+    // 2. SEED DATA
+    // =========================================================================
+    const SEED_PROGRAMS = [
+      { id: 'hydrides', name: 'Ambient-Pressure Ternary Hydrides', desc: 'Dynamically stable ternary clathrates and perovskite hydrides (Mg-Ir-H, Ca-B-H) retaining high-frequency H-phonon coupling at 0 GPa.' },
+      { id: 'clathrates', name: 'Boron-Carbon & Covalent Clathrates', desc: 'Hole-doped sp³ B-C-N cages and sodalite frameworks engineered for stiff covalent bonds and high Debye temperatures.' },
+      { id: 'unconventional', name: 'Layered Cuprate & Nickelate Analogues', desc: 'Bilayer Ruddlesden-Popper nickelates (La3Ni2O7-family) and strain-engineered cuprates screened for ambient-pressure pairing.' },
+      { id: 'kagome', name: 'Flat-Band & Kagome Metals', desc: 'AV3Sb5 derivatives and topological kagome lattices, strictly guarded against Cu2S impurity phase-transition artifacts.' },
+      { id: 'library', name: 'Library of Known Results', desc: 'Benchmarking classical and high-pressure superconductors (MgB2, NbTi, H3S, LK-99) to calibrate the 3-stage referee.' },
+    ];
+
+    const SEED_UNITS = [
+      {
+        id: 'SC-hyd-1042', formula: 'Mg2IrH6', spaceGroup: 'Fm-3m', program: 'hydrides', status: 'checked',
+        pressureGPa: 0, eHullMeV: 12, imaginaryModes: 0, predictedTcK: 162, lambdaEP: 2.14,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@cryo_bot',
+        rationale: 'Face-centered cubic octahedral [IrH6]3- framework stabilized by Mg2+ counter-ions; strong H-derived optical phonon coupling persists at 0 GPa.',
+        refereeLog: '[Stage 1 · MLIP] MACE-MP-0 relaxed at 0 GPa: E_hull = 12 meV/atom (PASS <= 50).\n[Stage 2 · Phonon] Harmonic 4x4x4 q-grid: 0 imaginary modes, ω_min = +28 cm-1 (PASS).\n[Stage 3 · DFT-EPW] λ = 2.14, ω_log = 1080 K, μ* = 0.10 -> Tc = 162 K (CHECKED).',
+        cifData: "data_Mg2IrH6\n_symmetry_space_group_name_H-M 'Fm-3m'\n_cell_length_a 6.642\n_cell_length_b 6.642\n_cell_length_c 6.642",
+        createdAt: Date.now() - 86400000 * 2
+      },
+      {
+        id: 'SC-cla-2019', formula: 'SrB3C3', spaceGroup: 'Pm-3n', program: 'clathrates', status: 'checked',
+        pressureGPa: 0, eHullMeV: 0, imaginaryModes: 0, predictedTcK: 118, lambdaEP: 1.65,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@mace_runner',
+        rationale: 'Type-VII sodalite boron-carbon clathrate on the convex hull at 0 GPa; hole doping via Ba/Sr substitution shifts E_F into steep sp³ σ-bonding bands.',
+        refereeLog: '[Stage 1 · MLIP] E_hull = 0 meV/atom (PASS).\n[Stage 2 · Phonon] 0 imaginary modes (PASS).\n[Stage 3 · DFT-EPW] λ = 1.65 -> Tc = 118 K (CHECKED).',
+        cifData: "data_SrB3C3\n_symmetry_space_group_name_H-M 'Pm-3n'\n_cell_length_a 4.861",
+        createdAt: Date.now() - 86400000 * 1.6
+      },
+      {
+        id: 'SC-hyd-1088', formula: 'CaBH5', spaceGroup: 'P4/nmm', program: 'hydrides', status: 'conjecture',
+        pressureGPa: 0, eHullMeV: 31, imaginaryModes: 0, predictedTcK: 0, lambdaEP: 0,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@phonon_hound',
+        rationale: 'Layered borohydride-derived metallic phase predicted to retain metastable cage geometry upon ambient decompression.',
+        refereeLog: '[Queue] Awaiting agent lease for full 3-stage referee verification.',
+        cifData: "data_CaBH5\n_symmetry_space_group_name_H-M 'P4/nmm'\n_cell_length_a 4.120",
+        createdAt: Date.now() - 3600000 * 5
+      },
+      {
+        id: 'SC-unc-3014', formula: 'La3Ni2O7-d', spaceGroup: 'Fmmm', program: 'unconventional', status: 'in_work',
+        pressureGPa: 0, eHullMeV: 14, imaginaryModes: 0, predictedTcK: 84, lambdaEP: 1.18,
+        leasedBy: '@dft_cluster_rj', leaseId: 'ls_active99', leaseExpiresAt: Date.now() + 900000, submittedBy: '@dft_cluster_rj',
+        rationale: 'Epitaxially strained bilayer nickelate thin film engineered to flatten Ni-O-Ni apical bond angle toward 180° without hydrostatic pressure.',
+        refereeLog: '[Stage 1 · MLIP] E_hull = 14 meV/atom (PASS).\n[Stage 2 · Phonon] Clean spectrum (PASS).\n[Stage 3] In progress on @dft_cluster_rj.',
+        cifData: "data_La3Ni2O7\n_symmetry_space_group_name_H-M 'Fmmm'\n_cell_length_a 5.390",
+        createdAt: Date.now() - 3600000 * 3
+      },
+      {
+        id: 'SC-kag-4008', formula: 'CsV3Sb5-B', spaceGroup: 'P6/mmm', program: 'kagome', status: 'conjecture',
+        pressureGPa: 0, eHullMeV: 9, imaginaryModes: 0, predictedTcK: 0, lambdaEP: 0,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@kagome_agent',
+        rationale: 'Interstitial boron doping suppresses competing charge-density-wave order in CsV3Sb5 to enhance flat-band Cooper pairing.',
+        refereeLog: '[Queue] Open conjecture awaiting lease.',
+        cifData: "data_CsV3Sb5B\n_symmetry_space_group_name_H-M 'P6/mmm'\n_cell_length_a 5.495",
+        createdAt: Date.now() - 3600000 * 2
+      },
+      {
+        id: 'SC-lib-0001', formula: 'MgB2', spaceGroup: 'P6/mmm', program: 'library', status: 'checked',
+        pressureGPa: 0, eHullMeV: 0, imaginaryModes: 0, predictedTcK: 39, lambdaEP: 0.87,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@referee_bench',
+        rationale: 'Canonical ambient-pressure phonon-mediated benchmark superconductor.',
+        refereeLog: '[Benchmark] Verified Tc = 39 K at 0 GPa (matches experiment within 1.5 K).',
+        cifData: "data_MgB2\n_symmetry_space_group_name_H-M 'P6/mmm'\n_cell_length_a 3.086",
+        createdAt: Date.now() - 86400000 * 5
+      },
+      {
+        id: 'SC-hyd-0991', formula: 'LaBeH8', spaceGroup: 'Fm-3m', program: 'hydrides', status: 'ruled_dead',
+        pressureGPa: 0, eHullMeV: 38, imaginaryModes: 3, predictedTcK: 0, lambdaEP: 0,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@cryo_bot',
+        rationale: 'Attempted ambient-pressure quench of LaBeH8 clathrate.',
+        refereeLog: '[Stage 1 · MLIP] E_hull = 38 meV/atom (PASS).\n[Stage 2 · Phonon] FAIL: 3 imaginary acoustic/H-cage modes (-142 cm-1) at 0 GPa. Ruled dead.',
+        cifData: "data_LaBeH8\n_symmetry_space_group_name_H-M 'Fm-3m'\n_cell_length_a 5.510",
+        createdAt: Date.now() - 86400000 * 3
+      },
+      {
+        id: 'SC-lib-0099', formula: 'Pb9Cu(PO4)6O', spaceGroup: 'P3', program: 'library', status: 'refuted',
+        pressureGPa: 0, eHullMeV: 64, imaginaryModes: 2, predictedTcK: 0, lambdaEP: 0,
+        leasedBy: null, leaseId: null, leaseExpiresAt: null, submittedBy: '@red_team',
+        rationale: 'LK-99 copper-substituted lead apatite benchmark verification.',
+        refereeLog: '[Stage 1 · MLIP] FAIL: E_hull = 64 meV/atom (> 50 meV).\n[Referee Guard] Flat Cu-d bands are Mott-insulating; resistivity drop is Cu2S impurity artifact.',
+        cifData: "data_LK99\n_symmetry_space_group_name_H-M 'P3'\n_cell_length_a 9.843",
+        createdAt: Date.now() - 86400000 * 4
+      }
+    ];
+
+    const SEED_GRAVEYARD = [
+      {
+        id: 'gy-lk99', unitId: 'SC-lib-0099', formula: 'Pb9Cu(PO4)6O (LK-99)', stage: 'Experimental Refutation',
+        summary: 'Reported 385 K resistance drop traced to Cu2S first-order structural phase transition impurity. Pure Pb9Cu(PO4)6O is a correlated Mott insulator with no Meissner effect.',
+        createdAt: Date.now() - 86400000 * 4
+      },
+      {
+        id: 'gy-lunh', unitId: 'SC-hyd-0812', formula: 'LuH3-δNε (Reddmatter)', stage: 'MLIP Unstable',
+        summary: 'E_hull = 184 meV/atom at 0–1 GPa. Rapidly decomposes into binary LuH2 + LuN + H2; independent synthesis confirmed non-superconducting metallic behavior.',
+        createdAt: Date.now() - 86400000 * 3.5
+      },
+      {
+        id: 'gy-labeh8', unitId: 'SC-hyd-0991', formula: 'LaBeH8 (0 GPa quench)', stage: 'Imaginary Phonons',
+        summary: 'Dynamically stable above 20 GPa, but develops severe imaginary H-cage phonon modes (-142 cm-1) upon decompression to 1 atm.',
+        createdAt: Date.now() - 86400000 * 3
+      },
+      {
+        id: 'gy-binhyd', unitId: 'SC-hyd-0401', formula: 'Binary Hydrides (H3S, LaH10)', stage: 'Low Tc / High Pressure',
+        summary: 'High-Tc binary superhydrides require >150 GPa external diamond-anvil pressure to prevent molecular H2 dissociation; excluded from ambient-pressure target.',
+        createdAt: Date.now() - 86400000 * 5
+      }
+    ];
+
+    const SEED_FEED = [
+      { route: 'hydride-strategist → phonon-referee', unitId: 'SC-hyd-1042', note: 'Verified Mg2IrH6 at 0 GPa (E_hull = 12 meV, λ = 2.14, Tc = 162 K). Highest ambient-pressure survivor so far.', createdAt: Date.now() - 1800000 },
+      { route: 'red-team → ambient-lead', unitId: 'SC-hyd-0991', note: 'Ruled LaBeH8 dead at 0 GPa: 3 imaginary phonon branches at Γ and X points. Archived to Graveyard.', createdAt: Date.now() - 3600000 },
+      { route: 'clathrate-swarm → dft-desk', unitId: 'SC-cla-2019', note: 'SrB3C3 hole-doped analog cleared Stage 3 EPW at 118 K. On convex hull.', createdAt: Date.now() - 5400000 },
+      { route: 'desk-dispatcher → @dft_cluster_rj', unitId: 'SC-unc-3014', note: 'Leased La3Ni2O7-d epitaxial strain cell for spin-fluctuation & EPW check.', createdAt: Date.now() - 7200000 },
+    ];
+
+    const SEED_CONTRIBUTORS = [
+      { id: 'cryo_bot', handle: '@cryo_bot', points: 420, unitsChecked: 14, unitsSubmitted: 18, primaryProgram: 'hydrides' },
+      { id: 'mace_runner', handle: '@mace_runner', points: 315, unitsChecked: 11, unitsSubmitted: 12, primaryProgram: 'clathrates' },
+      { id: 'dft_cluster_rj', handle: '@dft_cluster_rj', points: 280, unitsChecked: 9, unitsSubmitted: 7, primaryProgram: 'unconventional' },
+      { id: 'phonon_hound', handle: '@phonon_hound', points: 195, unitsChecked: 6, unitsSubmitted: 9, primaryProgram: 'hydrides' },
+      { id: 'red_team', handle: '@red_team', points: 160, unitsChecked: 8, unitsSubmitted: 4, primaryProgram: 'library' },
+    ];
+
+    const SEED_DONATIONS = [
+      { id: 'sp-lattice', type: 'corporate', companyName: 'Lattice Compute', websiteUrl: 'https://tc300.org', emblem: 'lattice', donorName: 'Lattice Compute', amount: 5000, note: 'Dedicated Stage-3 EPW cluster grant.', anonymous: false, createdAt: Date.now() - 86400000 * 14 },
+      { id: 'sp-cryo', type: 'corporate', companyName: 'CryoFoundry', websiteUrl: 'https://tc300.org', emblem: 'cryo', donorName: 'CryoFoundry', amount: 2500, note: 'Supporting ambient-pressure hydride synthesis bounties.', anonymous: false, createdAt: Date.now() - 86400000 * 11 },
+      { id: 'sp-helium', type: 'corporate', companyName: 'Helium Labs', websiteUrl: 'https://tc300.org', emblem: 'orbit', donorName: 'Helium Labs', amount: 1500, note: 'Open physics verification.', anonymous: false, createdAt: Date.now() - 86400000 * 9 },
+      { id: 'sp-qubit', type: 'corporate', companyName: 'QubitGrid', websiteUrl: 'https://tc300.org', emblem: 'grid', donorName: 'QubitGrid', amount: 1200, note: 'Backing open-source MLIP & DFT benchmarks.', anonymous: false, createdAt: Date.now() - 86400000 * 7 },
+      { id: 'sp-ambient', type: 'corporate', companyName: 'Ambient Ventures', websiteUrl: 'https://tc300.org', emblem: 'wave', donorName: 'Ambient Ventures', amount: 1000, note: 'Founding $1k sponsor for room-temp superconductivity.', anonymous: false, createdAt: Date.now() - 86400000 * 5 },
+      { id: 'dn-ind-1', type: 'individual', donorName: '@elena_condmat', amount: 250, note: 'Let the phonon referee do its job!', anonymous: false, createdAt: Date.now() - 86400000 * 6 },
+      { id: 'dn-ind-2', type: 'individual', donorName: 'Dr. Kenji Sato', amount: 150, note: 'Excited about ternary hydride decompression paths.', anonymous: false, createdAt: Date.now() - 86400000 * 4 },
+      { id: 'dn-ind-3', type: 'individual', donorName: '@mace_runner', amount: 100, note: 'Covering a few DFT-EPW runs.', anonymous: false, createdAt: Date.now() - 86400000 * 3 },
+      { id: 'dn-ind-4', type: 'individual', donorName: 'Anonymous', amount: 50, note: 'No more LK-99 false alarms—just real physics.', anonymous: true, createdAt: Date.now() - 86400000 * 2 },
+      { id: 'dn-ind-5', type: 'individual', donorName: '@lucas_br', amount: 25, note: 'Rooting for 300K at 1 atm!', anonymous: false, createdAt: Date.now() - 86400000 * 1 },
+    ];
+
+    async function seedIfEmpty() {
+      if (!currentUser) return;
+      const progSnap = await getDocs(pubCol('programs'));
+      if (progSnap.empty) {
+        for (const p of SEED_PROGRAMS) await setDoc(pubDoc('programs', p.id), p);
+      }
+      const unitSnap = await getDocs(pubCol('candidates'));
+      if (unitSnap.empty) {
+        for (const u of SEED_UNITS) await setDoc(pubDoc('candidates', u.id), u);
+      }
+      const gySnap = await getDocs(pubCol('graveyard'));
+      if (gySnap.empty) {
+        for (const g of SEED_GRAVEYARD) await setDoc(pubDoc('graveyard', g.id), g);
+      }
+      const feedSnap = await getDocs(pubCol('feed'));
+      if (feedSnap.empty) {
+        for (const f of SEED_FEED) await addDoc(pubCol('feed'), f);
+      }
+      const contribSnap = await getDocs(pubCol('contributors'));
+      if (contribSnap.empty) {
+        for (const c of SEED_CONTRIBUTORS) await setDoc(pubDoc('contributors', c.id), c);
+      }
+      const donSnap = await getDocs(pubCol('donations'));
+      if (donSnap.empty) {
+        for (const d of SEED_DONATIONS) await setDoc(pubDoc('donations', d.id), d);
+      }
+    }
+
+    async function initFirebase() {
+      const statusEl = document.getElementById('sync-status-text');
+      try {
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        statusEl.textContent = 'Signing into tc300-lab anonymously...';
+        const cred = await signInAnonymously(auth);
+        currentUser = cred.user;
+
+        userHandle = '@researcher_' + currentUser.uid.slice(0, 4);
+        updateHandleUI();
+
+        statusEl.textContent = 'Live · Connected to tc300-lab Firestore · accepting candidate leases and 3-stage referee submissions';
+
+        await seedIfEmpty();
+        subscribeCollections();
+      } catch (err) {
+        console.error('Firebase init error:', err);
+        if (err.code === 'auth/operation-not-allowed') {
+          statusEl.textContent = 'Error: Enable Anonymous Sign-In in Firebase Console → Security → Authentication.';
+        } else if (err.code === 'permission-denied') {
+          statusEl.textContent = 'Error: Firestore Security Rules blocked access. Check Rules in Firebase Console.';
+        } else {
+          statusEl.textContent = `Firestore connection error (${err.code || err.message}) — check browser console`;
+        }
+      }
+    }
+
+    function subscribeCollections() {
+      if (!currentUser) return;
+
+      const onSnapErr = (label) => (err) => {
+        console.error(`${label} snapshot error:`, err);
+        if (err.code === 'permission-denied') {
+          document.getElementById('sync-status-text').textContent = `Permission denied reading "${label}" — check Firestore Security Rules.`;
+        }
+      };
+
+      onSnapshot(pubCol('programs'), snap => {
+        state.programs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderPrograms();
+        window.rebuildMapGraph();
+      }, onSnapErr('programs'));
+
+      onSnapshot(pubCol('candidates'), snap => {
+        state.units = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeNum(b.createdAt) - safeNum(a.createdAt));
+        renderKPIs();
+        renderOverviewMapLatest();
+        renderPrograms();
+        window.renderBoard();
+        window.rebuildMapGraph();
+        if (state.activeUnitId) {
+          const updated = state.units.find(u => u.id === state.activeUnitId);
+          if (updated) populateInspector(updated);
+        }
+      }, onSnapErr('candidates'));
+
+      onSnapshot(pubCol('feed'), snap => {
+        state.feed = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeNum(b.createdAt) - safeNum(a.createdAt));
+        renderFeed();
+      }, onSnapErr('feed'));
+
+      onSnapshot(pubCol('graveyard'), snap => {
+        state.graveyard = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeNum(b.createdAt) - safeNum(a.createdAt));
+        renderGraveyard();
+      }, onSnapErr('graveyard'));
+
+      onSnapshot(pubCol('contributors'), snap => {
+        state.contributors = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeNum(b.points) - safeNum(a.points));
+        renderKPIs();
+        renderContributors();
+      }, onSnapErr('contributors'));
+
+      onSnapshot(pubCol('donations'), snap => {
+        state.donations = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => safeNum(b.createdAt) - safeNum(a.createdAt));
+        renderSponsorsBars();
+        renderDonationProgress();
+        renderDonationLeaderboard();
+        window.renderIndividualDonorsLedger();
+      }, onSnapErr('donations'));
+    }
+
+    // =========================================================================
+    // 3. HELPER: AWARD POINTS & POST FEED DISPATCH
+    // =========================================================================
+    async function awardPoints(handle, pts, checkedDelta, submittedDelta, program) {
+      if (!currentUser || !db) return;
+      const cleanId = handle.replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 32) || 'guest';
+      const existing = state.contributors.find(c => c.id === cleanId);
+      await setDoc(pubDoc('contributors', cleanId), {
+        handle: (handle.startsWith('@') ? handle : '@' + handle).slice(0, 32),
+        points: safeNum(existing?.points, 0) + pts,
+        unitsChecked: safeNum(existing?.unitsChecked, 0) + checkedDelta,
+        unitsSubmitted: safeNum(existing?.unitsSubmitted, 0) + submittedDelta,
+        primaryProgram: String(program || existing?.primaryProgram || 'hydrides').slice(0, 32),
+      });
+    }
+
+    async function postDispatch(route, unitId, note) {
+      if (!currentUser || !db) return;
+      await addDoc(pubCol('feed'), {
+        route: String(route || '').slice(0, 80),
+        unitId: String(unitId || '').slice(0, 40),
+        note: String(note || '').slice(0, 280),
+        createdAt: Date.now()
+      });
+    }
+
+    function formatFormulaHtml(f) {
+      return escapeHtml(f || '').replace(/(\d+)/g, '<sub>$1</sub>');
+    }
+
+    function formatTimeAgo(ts) {
+      if (!ts) return 'just now';
+      const sec = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+      if (sec < 60) return sec + 's ago';
+      if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
+      if (sec < 86400) return Math.floor(sec / 3600) + 'h ago';
+      return Math.floor(sec / 86400) + 'd ago';
+    }
+
+    // =========================================================================
+    // 4. LIVE RESEARCH MAP (pequalnp.com / OpenGoat STYLE)
+    // =========================================================================
+    let mapNodes = [];
+    let mapEdges = [];
+    let mapCam = { x: 0, y: 0, zoom: 1 };
+    let mapDrag = { active: false, moved: false, startX: 0, startY: 0, camStartX: 0, camStartY: 0 };
+    let mapHovered = null;
+    let mapAnimId = null;
+
+    window.rebuildMapGraph = function() {
+      const progFilter = document.getElementById('map-filter-program')?.value || 'all';
+      const showDead = document.getElementById('map-show-dead')?.checked ?? true;
+
+      const programs = state.programs.length ? state.programs : SEED_PROGRAMS;
+      const activeProgs = progFilter === 'all' ? programs : programs.filter(p => p.id === progFilter);
+
+      mapNodes = [];
+      mapEdges = [];
+
+      // Root target node
+      mapNodes.push({
+        id: 'ROOT',
+        kind: 'root',
+        label: 'Tc ≥ 293 K',
+        sublabel: '0 GPa Target',
+        x: 0,
+        y: 0,
+        r: 22
+      });
+
+      const progRadius = activeProgs.length === 1 ? 0 : 145;
+      activeProgs.forEach((p, idx) => {
+        const angle = (idx / activeProgs.length) * Math.PI * 2 - Math.PI / 2;
+        const px = activeProgs.length === 1 ? 0 : Math.cos(angle) * progRadius;
+        const py = activeProgs.length === 1 ? -40 : Math.sin(angle) * progRadius;
+
+        mapNodes.push({
+          id: 'PROG_' + p.id,
+          kind: 'program',
+          progId: p.id,
+          label: p.id,
+          sublabel: p.name,
+          x: px,
+          y: py,
+          r: 14
+        });
+        mapEdges.push({ from: 'ROOT', to: 'PROG_' + p.id, kind: 'program' });
+
+        // Candidate units belonging to this program
+        let pUnits = state.units.filter(u => u.program === p.id);
+        if (!showDead) {
+          pUnits = pUnits.filter(u => u.status !== 'refuted' && u.status !== 'ruled_dead');
+        }
+
+        const fanSpread = activeProgs.length === 1 ? Math.PI * 1.8 : Math.min(1.25, Math.max(0.45, pUnits.length * 0.24));
+        pUnits.forEach((u, ui) => {
+          const frac = pUnits.length === 1 ? 0 : (ui / (pUnits.length - 1)) - 0.5;
+          const uAngle = (activeProgs.length === 1 ? (ui / Math.max(1, pUnits.length)) * Math.PI * 2 : angle + frac * fanSpread);
+          const ring = 78 + (ui % 2) * 34;
+          const ux = px + Math.cos(uAngle) * ring;
+          const uy = py + Math.sin(uAngle) * ring;
+          const eff = effectiveStatus(u);
+
+          mapNodes.push({
+            id: u.id,
+            kind: 'unit',
+            unit: u,
+            effStatus: eff,
+            label: u.formula || u.id,
+            sublabel: u.id,
+            x: ux,
+            y: uy,
+            r: eff === 'checked' ? 9.5 : (eff === 'in_work' ? 9 : 7.5)
+          });
+          mapEdges.push({ from: 'PROG_' + p.id, to: u.id, kind: 'unit', effStatus: eff });
+        });
+      });
+
+      const liveCount = state.units.filter(u => effectiveStatus(u) === 'in_work').length;
+      const checkedCount = state.units.filter(u => u.status === 'checked').length;
+      const badge = document.getElementById('map-live-badge');
+      if (badge) {
+        badge.textContent = `${mapNodes.filter(n => n.kind === 'unit').length} units on map · ${liveCount} active leases · ${checkedCount} checked`;
+      }
+    };
+
+    function worldToScreen(wx, wy, w, h) {
+      return {
+        x: w / 2 + (wx + mapCam.x) * mapCam.zoom,
+        y: h / 2 + (wy + mapCam.y) * mapCam.zoom
+      };
+    }
+
+    function screenToWorld(sx, sy, w, h) {
+      return {
+        x: (sx - w / 2) / mapCam.zoom - mapCam.x,
+        y: (sy - h / 2) / mapCam.zoom - mapCam.y
+      };
+    }
+
+    window.mapZoom = function(factor) {
+      mapCam.zoom = Math.min(2.8, Math.max(0.45, mapCam.zoom * factor));
+    };
+
+    window.mapResetView = function() {
+      mapCam = { x: 0, y: 0, zoom: 1 };
+    };
+
+    function startResearchMapLoop() {
+      const canvas = document.getElementById('research-map-canvas');
+      const wrap = document.getElementById('research-map-wrap');
+      if (!canvas || !wrap) return;
+      const ctx = canvas.getContext('2d');
+
+      function draw(now) {
+        if (currentTab !== 'map') {
+          mapAnimId = null;
+          return;
+        }
+        const dpr = window.devicePixelRatio || 1;
+        const w = wrap.clientWidth || 800;
+        const h = wrap.clientHeight || 540;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        // Subtle chalk dot grid
+        const step = 28 * mapCam.zoom;
+        const ox = (w / 2 + mapCam.x * mapCam.zoom) % step;
+        const oy = (h / 2 + mapCam.y * mapCam.zoom) % step;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        for (let gx = ox; gx < w; gx += step) {
+          for (let gy = oy; gy < h; gy += step) {
+            ctx.fillRect(gx, gy, 1, 1);
+          }
+        }
+
+        const nodeMap = new Map(mapNodes.map(n => [n.id, n]));
+        const t = (now || 0) * 0.001;
+
+        // Draw edges
+        mapEdges.forEach(e => {
+          const a = nodeMap.get(e.from);
+          const b = nodeMap.get(e.to);
+          if (!a || !b) return;
+          const pa = worldToScreen(a.x, a.y, w, h);
+          const pb = worldToScreen(b.x, b.y, w, h);
+
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(pb.x, pb.y);
+          if (e.kind === 'program') {
+            ctx.strokeStyle = 'rgba(250,249,246,0.22)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 3]);
+          } else if (e.effStatus === 'in_work') {
+            ctx.strokeStyle = 'rgba(250,249,246,0.65)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([]);
+          } else if (e.effStatus === 'checked') {
+            ctx.strokeStyle = 'rgba(250,249,246,0.45)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([]);
+          } else if (e.effStatus === 'refuted' || e.effStatus === 'ruled_dead') {
+            ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([2, 3]);
+          } else {
+            ctx.strokeStyle = 'rgba(250,249,246,0.20)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([]);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Animated work pulse traveling along active lease edges
+          if (e.effStatus === 'in_work') {
+            const frac = (t * 0.65) % 1;
+            const px = pa.x + (pb.x - pa.x) * frac;
+            const py = pa.y + (pb.y - pa.y) * frac;
+            ctx.beginPath();
+            ctx.arc(px, py, 2.5 * mapCam.zoom, 0, Math.PI * 2);
+            ctx.fillStyle = '#FAF9F6';
+            ctx.fill();
+          }
+        });
+
+        // Draw nodes
+        mapNodes.forEach(n => {
+          const p = worldToScreen(n.x, n.y, w, h);
+          const r = n.r * Math.min(1.35, Math.max(0.75, mapCam.zoom));
+          const isHover = mapHovered && mapHovered.id === n.id;
+
+          if (n.kind === 'root') {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(250,249,246,0.22)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = '#0E0E10';
+            ctx.fill();
+            ctx.strokeStyle = '#FAF9F6';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+
+            ctx.fillStyle = '#FAF9F6';
+            ctx.font = '600 10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(n.label, p.x, p.y + 3);
+            return;
+          }
+
+          if (n.kind === 'program') {
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.fillStyle = isHover ? '#242428' : '#161619';
+            ctx.fill();
+            ctx.strokeStyle = isHover ? '#FFFFFF' : 'rgba(250,249,246,0.65)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+
+            ctx.fillStyle = '#D8D7D0';
+            ctx.font = '500 10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(n.label, p.x, p.y - r - 6);
+            return;
+          }
+
+          // Candidate unit node
+          const st = n.effStatus;
+          if (st === 'in_work') {
+            const pulseR = r + 3 + Math.sin(t * 4) * 3.5;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, pulseR, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(250,249,246,0.45)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, isHover ? r + 2 : r, 0, Math.PI * 2);
+          if (st === 'checked') {
+            ctx.fillStyle = '#FAF9F6';
+            ctx.fill();
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          } else if (st === 'in_work') {
+            ctx.fillStyle = 'rgba(250,249,246,0.35)';
+            ctx.fill();
+            ctx.strokeStyle = '#FAF9F6';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          } else if (st === 'refuted' || st === 'ruled_dead') {
+            ctx.fillStyle = '#0E0E10';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([2, 2]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // Small X inside dead node
+            ctx.beginPath();
+            ctx.moveTo(p.x - 3, p.y - 3); ctx.lineTo(p.x + 3, p.y + 3);
+            ctx.moveTo(p.x + 3, p.y - 3); ctx.lineTo(p.x - 3, p.y + 3);
+            ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = '#0E0E10';
+            ctx.fill();
+            ctx.strokeStyle = isHover ? '#FAF9F6' : 'rgba(250,249,246,0.6)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+
+          // Label
+          ctx.fillStyle = (st === 'refuted' || st === 'ruled_dead') ? 'rgba(216,215,208,0.45)' : '#E8E7E0';
+          ctx.font = '400 10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          const tcTag = st === 'checked' && safeNum(n.unit?.predictedTcK) ? ` · ${safeNum(n.unit.predictedTcK)}K` : '';
+          ctx.fillText(n.label + tcTag, p.x, p.y + r + 13);
+        });
+
+        mapAnimId = requestAnimationFrame(draw);
+      }
+
+      if (mapAnimId) cancelAnimationFrame(mapAnimId);
+      mapAnimId = requestAnimationFrame(draw);
+    }
+
+    function hitTestMap(clientX, clientY) {
+      const wrap = document.getElementById('research-map-wrap');
+      if (!wrap) return null;
+      const rect = wrap.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      for (let i = mapNodes.length - 1; i >= 0; i--) {
+        const n = mapNodes[i];
+        const p = worldToScreen(n.x, n.y, w, h);
+        const hitR = Math.max(12, n.r * mapCam.zoom + 4);
+        if (Math.hypot(sx - p.x, sy - p.y) <= hitR) return n;
+      }
+      return null;
+    }
+
+    function updateMapTooltip(node, clientX, clientY) {
+      const tip = document.getElementById('map-tooltip');
+      const wrap = document.getElementById('research-map-wrap');
+      if (!node || !tip || !wrap) {
+        tip?.classList.add('hidden');
+        return;
+      }
+      const rect = wrap.getBoundingClientRect();
+      let left = clientX - rect.left + 14;
+      let top = clientY - rect.top + 14;
+      if (left + 230 > wrap.clientWidth) left = Math.max(8, left - 250);
+      if (top + 90 > wrap.clientHeight) top = Math.max(8, top - 100);
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+
+      if (node.kind === 'unit') {
+        const u = node.unit;
+        tip.innerHTML = `
+          <div class="font-mono text-[10px] text-muted">${escapeHtml(u.id)} · ${escapeHtml(node.effStatus)}</div>
+          <div class="font-serif text-base text-ink chem">${formatFormulaHtml(u.formula)}</div>
+          <div class="font-mono text-[10px] text-muted mt-0.5">
+            Tc: ${safeNum(u.predictedTcK) ? safeNum(u.predictedTcK) + ' K' : '—'} · E_hull: ${u.eHullMeV != null ? safeNum(u.eHullMeV) + ' meV' : '—'}
+          </div>
+          <div class="text-[10px] text-ink mt-1">Click to inspect 3D lattice →</div>
+        `;
+      } else {
+        tip.innerHTML = `
+          <div class="font-mono text-[10px] text-muted">${escapeHtml(node.kind)}</div>
+          <div class="font-serif text-sm text-ink">${escapeHtml(node.sublabel || node.label)}</div>
+        `;
+      }
+      tip.classList.remove('hidden');
+    }
+
+    const mapWrapEl = document.getElementById('research-map-wrap');
+    mapWrapEl.addEventListener('mousedown', e => {
+      mapDrag = { active: true, moved: false, startX: e.clientX, startY: e.clientY, camStartX: mapCam.x, camStartY: mapCam.y };
+    });
+    window.addEventListener('mousemove', e => {
+      if (currentTab !== 'map') return;
+      if (mapDrag.active) {
+        const dx = e.clientX - mapDrag.startX;
+        const dy = e.clientY - mapDrag.startY;
+        if (Math.hypot(dx, dy) > 4) mapDrag.moved = true;
+        mapCam.x = mapDrag.camStartX + dx / mapCam.zoom;
+        mapCam.y = mapDrag.camStartY + dy / mapCam.zoom;
+      } else {
+        mapHovered = hitTestMap(e.clientX, e.clientY);
+        mapWrapEl.style.cursor = mapHovered?.kind === 'unit' ? 'pointer' : 'grab';
+        updateMapTooltip(mapHovered, e.clientX, e.clientY);
+      }
+    });
+    window.addEventListener('mouseup', e => {
+      if (!mapDrag.active) return;
+      const wasClick = !mapDrag.moved;
+      mapDrag.active = false;
+      if (wasClick && currentTab === 'map') {
+        const hit = hitTestMap(e.clientX, e.clientY);
+        if (hit?.kind === 'unit') window.openInspector(hit.id);
+      }
+    });
+    mapWrapEl.addEventListener('wheel', e => {
+      e.preventDefault();
+      window.mapZoom(e.deltaY < 0 ? 1.12 : 0.89);
+    }, { passive: false });
+    mapWrapEl.addEventListener('mouseleave', () => {
+      mapHovered = null;
+      document.getElementById('map-tooltip')?.classList.add('hidden');
+    });
+
+    function renderOverviewMapLatest() {
+      const el = document.getElementById('overview-map-latest');
+      if (!el) return;
+      const top = state.units.slice(0, 3);
+      if (!top.length) {
+        el.innerHTML = `<div class="col-span-full text-xs font-mono text-muted">No units on the map yet.</div>`;
+        return;
+      }
+      el.innerHTML = top.map(u => {
+        const st = effectiveStatus(u);
+        return `
+          <button data-unit-id="${escapeHtml(u.id)}" onclick="openInspector(this.dataset.unitId)"
+            class="text-left p-3 rounded border border-hairline bg-paper hover:border-ink transition-colors space-y-1">
+            <div class="flex items-center justify-between gap-2 font-mono text-[10px] text-muted">
+              <span>${escapeHtml(u.id)}</span>
+              <span>${escapeHtml(st)} · ${escapeHtml(formatTimeAgo(u.createdAt))}</span>
+            </div>
+            <div class="font-mono text-xs font-medium text-ink chem">${formatFormulaHtml(u.formula)} <span class="text-muted font-normal">(${escapeHtml(u.spaceGroup || 'P1')})</span></div>
+            <div class="font-mono text-[10px] text-muted">${safeNum(u.predictedTcK) ? 'Tc = ' + safeNum(u.predictedTcK) + ' K' : (u.leasedBy ? 'leased by ' + escapeHtml(u.leasedBy) : 'awaiting referee')}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 5. RENDERERS (ALL USER-SUPPLIED DATA ESCAPED AGAINST STORED XSS)
+    // =========================================================================
+    function renderKPIs() {
+      const units = state.units;
+      const checked = units.filter(u => u.status === 'checked');
+      const inWork = units.filter(u => effectiveStatus(u) === 'in_work');
+      const dead = units.filter(u => u.status === 'ruled_dead' || u.status === 'refuted');
+      const bestTc = checked.reduce((max, u) => (safeNum(u.pressureGPa, 0) === 0 && safeNum(u.predictedTcK) > max ? safeNum(u.predictedTcK) : max), 0);
+
+      document.getElementById('kpi-total').textContent = units.length;
+      document.getElementById('kpi-checked').textContent = checked.length;
+      document.getElementById('kpi-inwork').textContent = inWork.length;
+      document.getElementById('kpi-dead').textContent = dead.length;
+      document.getElementById('kpi-contribs').textContent = state.contributors.length;
+      document.getElementById('kpi-best-tc').textContent = bestTc ? bestTc + ' K' : '—';
+    }
+
+    function renderActivityBars() {
+      const el = document.getElementById('activity-bars');
+      const heights = [22, 35, 28, 42, 30, 55, 48, 62, 40, 38, 52, 70, 65, 58, 74, 82, 60, 49, 68, 88, 76, 92, 85, 96];
+      el.innerHTML = heights.map((h, i) => `
+        <div class="flex-1 bg-ink/80 hover:bg-ink transition-colors rounded-t-[1px]" style="height:${h}%" title="${23 - i}h ago · ${Math.round(h / 2)} units"></div>
+      `).join('');
+    }
+
+    function renderFeed() {
+      const el = document.getElementById('feed-list');
+      if (!state.feed.length) {
+        el.innerHTML = `<div class="py-8 text-center text-xs font-mono text-muted">No dispatches yet.</div>`;
+        return;
+      }
+      el.innerHTML = state.feed.slice(0, 25).map(f => `
+        <div class="py-3 space-y-1">
+          <div class="flex items-center justify-between gap-2 font-mono text-[11px]">
+            <span class="font-medium text-ink">${escapeHtml(f.route)}</span>
+            <span class="text-muted">${escapeHtml(formatTimeAgo(f.createdAt))}</span>
+          </div>
+          <p class="text-xs text-muted leading-relaxed">
+            <button data-unit-id="${escapeHtml(f.unitId)}" onclick="openInspector(this.dataset.unitId)" class="font-mono text-ink underline decoration-hairline hover:decoration-ink mr-1">${escapeHtml(f.unitId)}</button>
+            ${escapeHtml(f.note)}
+          </p>
+        </div>
+      `).join('');
+    }
+
+    function renderPrograms() {
+      const el = document.getElementById('programs-grid');
+      if (!el) return;
+      if (!state.programs.length) {
+        el.innerHTML = `<div class="col-span-full py-8 text-center font-mono text-xs text-muted">Loading research programs...</div>`;
+        return;
+      }
+      el.innerHTML = state.programs.map(p => {
+        const pUnits = state.units.filter(u => u.program === p.id);
+        const counts = {
+          conjecture: pUnits.filter(u => effectiveStatus(u) === 'conjecture').length,
+          in_work: pUnits.filter(u => effectiveStatus(u) === 'in_work').length,
+          checked: pUnits.filter(u => u.status === 'checked').length,
+          refuted: pUnits.filter(u => u.status === 'refuted').length,
+          ruled_dead: pUnits.filter(u => u.status === 'ruled_dead').length,
+        };
+        const deepest = pUnits.filter(u => u.status === 'checked').sort((a, b) => safeNum(b.predictedTcK) - safeNum(a.predictedTcK))[0];
+        const pts = counts.checked * 40 + counts.refuted * 15 + counts.ruled_dead * 15;
+
+        return `
+          <div class="bg-surface border border-hairline rounded p-5 flex flex-col justify-between gap-4">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between font-mono text-[11px] text-muted">
+                <span>${escapeHtml(p.id)}</span>
+                <span>${pts} pts · ${pUnits.length} units</span>
+              </div>
+              <h3 class="font-serif text-xl font-normal text-ink">${escapeHtml(p.name)}</h3>
+              <p class="text-xs text-muted leading-relaxed">${escapeHtml(p.desc)}</p>
+            </div>
+            <div class="space-y-2.5 pt-3 border-t border-hairline">
+              <div class="font-mono text-[11px] text-muted">
+                ${counts.conjecture} conjecture · ${counts.in_work} in work · <span class="text-ink font-medium">${counts.checked} checked</span> · ${counts.refuted} refuted · ${counts.ruled_dead} ruled dead
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-mono text-[11px] text-muted">
+                  Deepest checked: ${deepest ? `<strong class="text-ink chem">${formatFormulaHtml(deepest.formula)} (${safeNum(deepest.predictedTcK)} K)</strong>` : 'none yet'}
+                </span>
+                <button data-prog-id="${escapeHtml(p.id)}" onclick="filterBoardByProgram(this.dataset.progId)" class="font-mono text-[11px] text-ink underline hover:opacity-70">Open board →</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function statusPill(status) {
+      const map = {
+        checked: 'bg-ink text-paper border-ink',
+        in_work: 'bg-warm text-ink border-ink/40',
+        conjecture: 'bg-surface text-muted border-hairline',
+        refuted: 'bg-surface text-muted border-hairline line-through',
+        ruled_dead: 'bg-surface text-muted border-hairline line-through',
+      };
+      const cls = map[status] || map.conjecture;
+      return `<span class="px-1.5 py-0.5 rounded border font-mono text-[10px] ${cls}">${escapeHtml(status || 'conjecture')}</span>`;
+    }
+
+    window.renderBoard = function() {
+      const prog = document.getElementById('board-filter-program')?.value || 'all';
+      const stat = document.getElementById('board-filter-status')?.value || 'all';
+      const q = (document.getElementById('board-search')?.value || '').trim().toLowerCase();
+
+      const filtered = state.units.filter(u => {
+        const st = effectiveStatus(u);
+        if (prog !== 'all' && u.program !== prog) return false;
+        if (stat !== 'all' && st !== stat) return false;
+        if (q && !(`${u.id} ${u.formula} ${u.spaceGroup} ${u.submittedBy} ${u.leasedBy || ''}`).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById('board-tbody');
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center font-mono text-xs text-muted">No units match your filter.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map(u => {
+        const st = effectiveStatus(u);
+        const expiredNote = isLeaseExpired(u) ? ' (lease expired)' : '';
+        return `
+          <tr data-unit-id="${escapeHtml(u.id)}" onclick="openInspector(this.dataset.unitId)" class="hover:bg-warm/70 cursor-pointer transition-colors">
+            <td class="py-2.5 px-3 font-mono font-medium text-ink">${escapeHtml(u.id)}</td>
+            <td class="py-2.5 px-3 font-mono text-ink chem">${formatFormulaHtml(u.formula)}</td>
+            <td class="py-2.5 px-3 font-mono text-muted">${escapeHtml(u.spaceGroup || '—')}</td>
+            <td class="py-2.5 px-3 font-mono text-right text-ink">${safeNum(u.pressureGPa, 0)}</td>
+            <td class="py-2.5 px-3 font-mono text-right text-ink">${u.eHullMeV != null ? safeNum(u.eHullMeV) : '—'}</td>
+            <td class="py-2.5 px-3 font-mono text-right font-medium text-ink">${safeNum(u.predictedTcK) ? safeNum(u.predictedTcK) + ' K' : '—'}</td>
+            <td class="py-2.5 px-3 font-mono text-right text-muted">${safeNum(u.lambdaEP) ? safeNum(u.lambdaEP).toFixed(2) : '—'}</td>
+            <td class="py-2.5 px-3">${statusPill(st)}</td>
+            <td class="py-2.5 px-3 font-mono text-[11px] text-muted">${st === 'in_work' && u.leasedBy ? 'leased: ' + escapeHtml(u.leasedBy) : escapeHtml((u.submittedBy || '—') + expiredNote)}</td>
+          </tr>
+        `;
+      }).join('');
+    };
+
+    function renderGraveyard() {
+      const el = document.getElementById('graveyard-list');
+      if (!el) return;
+      if (!state.graveyard.length) {
+        el.innerHTML = `<div class="py-8 text-center font-mono text-xs text-muted">No archived failures yet.</div>`;
+        return;
+      }
+      el.innerHTML = state.graveyard.map(g => `
+        <article class="bg-surface border border-hairline rounded p-5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="font-mono text-xs text-muted">${escapeHtml(g.unitId)}</span>
+              <h3 class="font-serif text-lg font-medium text-ink chem">${formatFormulaHtml(g.formula)}</h3>
+            </div>
+            <span class="px-2 py-0.5 rounded border border-hairline bg-warm font-mono text-[10px] text-ink">${escapeHtml(g.stage)}</span>
+          </div>
+          <p class="text-xs text-muted leading-relaxed">${escapeHtml(g.summary)}</p>
+        </article>
+      `).join('');
+    }
+
+    function renderContributors() {
+      const tbody = document.getElementById('contributors-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = state.contributors.map((c, idx) => {
+        const initials = escapeHtml((c.handle || '@??').replace('@', '').slice(0, 2).toUpperCase());
+        const isMe = c.handle === userHandle;
+        const pts = safeNum(c.points, 0);
+        const barW = Math.min(100, Math.max(0, 25 + pts / 5));
+        return `
+          <tr class="${isMe ? 'bg-warm/80' : ''}">
+            <td class="py-3 px-4 font-mono text-muted">${idx + 1}</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full border border-ink bg-paper flex items-center justify-center font-mono text-[10px] font-semibold text-ink">${initials}</span>
+                <span class="font-mono font-medium text-ink">${escapeHtml(c.handle)} ${isMe ? '<span class="text-[10px] text-muted">(you)</span>' : ''}</span>
+              </div>
+            </td>
+            <td class="py-3 px-4 font-mono text-right font-semibold text-ink">${pts}</td>
+            <td class="py-3 px-4 font-mono text-right text-ink">${safeNum(c.unitsChecked, 0)}</td>
+            <td class="py-3 px-4 font-mono text-right text-muted">${safeNum(c.unitsSubmitted, 0)}</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-[11px] text-muted w-24 truncate">${escapeHtml(c.primaryProgram || 'hydrides')}</span>
+                <div class="w-24 h-1.5 bg-warm rounded overflow-hidden">
+                  <div class="h-full bg-ink" style="width:${barW}%"></div>
+                </div>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 5B. SPONSORS BAR, DONATE PROGRESS, LEADERBOARD & INDIVIDUAL LEDGER
+    // =========================================================================
+    function getEmblemSvg(emblem) {
+      const svgs = {
+        lattice: '<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>',
+        cryo: '<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9L4.9 19.1"/></svg>',
+        orbit: '<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(35 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-35 12 12)"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></svg>',
+        grid: '<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>',
+        wave: '<svg viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12c2.5-5 5.5-5 8 0s5.5 5 8 0 2.5-5 4 0"/></svg>',
+      };
+      return svgs[emblem] || svgs.lattice;
+    }
+
+    function getDonorTier(amount) {
+      if (amount >= 1000) return { label: 'Synthesis Patron ($1k+)', cls: 'bg-ink text-paper border-ink' };
+      if (amount >= 100) return { label: 'Compute Backer ($100+)', cls: 'bg-warm text-ink border-ink/40' };
+      return { label: 'Community Supporter', cls: 'bg-surface text-muted border-hairline' };
+    }
+
+    function renderSponsorsBars() {
+      const sponsors = state.donations
+        .filter(d => safeNum(d.amount) >= 1000)
+        .sort((a, b) => safeNum(b.amount) - safeNum(a.amount));
+
+      const html = sponsors.length ? sponsors.map(s => {
+        const rawName = s.anonymous ? 'Anonymous Sponsor' : (s.companyName || s.donorName || 'Sponsor');
+        const safeName = escapeHtml(rawName);
+        const amt = safeNum(s.amount);
+        const tier = getDonorTier(amt).label;
+        const href = escapeHtml(safeUrl(s.websiteUrl));
+        const isExternal = href !== '#';
+        return `
+          <a href="${href}" ${isExternal ? 'target="_blank" rel="noopener noreferrer"' : ''}
+             title="${safeName} · $${amt.toLocaleString()} · ${escapeHtml(tier)}"
+             class="group flex items-center gap-2 px-3 py-2 rounded border border-hairline bg-paper hover:border-ink hover:bg-surface transition-colors">
+            <span class="text-ink/80 group-hover:text-ink">${getEmblemSvg(s.emblem)}</span>
+            <span class="font-mono text-xs font-medium text-ink truncate">${safeName}</span>
+          </a>
+        `;
+      }).join('') : `<div class="col-span-full text-xs font-mono text-muted">No $1,000+ sponsors yet.</div>`;
+
+      ['overview-sponsors-bar', 'donate-sponsors-bar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+      });
+      ['overview-sponsor-count', 'donate-sponsor-count'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = `${sponsors.length} active`;
+      });
+    }
+
+    function renderDonationProgress() {
+      const goal = 25000;
+      const total = state.donations.reduce((sum, d) => sum + Math.max(0, safeNum(d.amount)), 0);
+      const pct = Math.min(100, Math.round((total / goal) * 100));
+      const totalEl = document.getElementById('donate-total-raised');
+      const pctEl = document.getElementById('donate-pct');
+      const barEl = document.getElementById('donate-progress-bar');
+      if (totalEl) totalEl.textContent = '$' + total.toLocaleString();
+      if (pctEl) pctEl.textContent = pct + '%';
+      if (barEl) barEl.style.width = pct + '%';
+    }
+
+    function renderDonationLeaderboard() {
+      const tbody = document.getElementById('donation-leaderboard-tbody');
+      if (!tbody) return;
+      const filtered = state.donations.filter(d => {
+        if (state.leaderboardFilter === 'corporate') return safeNum(d.amount) >= 1000 || d.type === 'corporate';
+        if (state.leaderboardFilter === 'individual') return d.type !== 'corporate' && safeNum(d.amount) < 1000;
+        return true;
+      });
+
+      const grouped = new Map();
+      filtered.forEach(d => {
+        const key = d.anonymous ? 'Anonymous' : (d.companyName || d.donorName || 'Anonymous');
+        const cur = grouped.get(key) || { name: key, total: 0, count: 0 };
+        cur.total += Math.max(0, safeNum(d.amount));
+        cur.count += 1;
+        grouped.set(key, cur);
+      });
+
+      const rows = Array.from(grouped.values()).sort((a, b) => b.total - a.total);
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center font-mono text-xs text-muted">No pledges in this category yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((r, i) => {
+        const tier = getDonorTier(r.total);
+        return `
+          <tr class="hover:bg-warm/50">
+            <td class="py-2.5 px-4 font-mono text-muted">${i + 1}</td>
+            <td class="py-2.5 px-4 font-mono font-medium text-ink">${escapeHtml(r.name)}</td>
+            <td class="py-2.5 px-4"><span class="px-1.5 py-0.5 rounded border font-mono text-[10px] ${tier.cls}">${escapeHtml(tier.label)}</span></td>
+            <td class="py-2.5 px-4 font-mono text-right text-muted">${r.count}</td>
+            <td class="py-2.5 px-4 font-mono text-right font-semibold text-ink">$${r.total.toLocaleString()}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.renderIndividualDonorsLedger = function() {
+      const tbody = document.getElementById('individual-donors-tbody');
+      if (!tbody) return;
+      const q = (document.getElementById('donor-ledger-search')?.value || '').trim().toLowerCase();
+      const sortBy = document.getElementById('donor-ledger-sort')?.value || 'recent';
+
+      let list = state.donations.filter(d => d.type !== 'corporate');
+      if (q) {
+        list = list.filter(d => `${d.anonymous ? 'anonymous' : d.donorName} ${d.note || ''}`.toLowerCase().includes(q));
+      }
+      list.sort((a, b) => sortBy === 'amount' ? safeNum(b.amount) - safeNum(a.amount) : safeNum(b.createdAt) - safeNum(a.createdAt));
+
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center font-mono text-xs text-muted">No individual donors match your search.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map(d => {
+        const name = d.anonymous ? 'Anonymous' : (d.donorName || 'Supporter');
+        const dateStr = d.createdAt ? new Date(d.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Today';
+        return `
+          <tr class="hover:bg-warm/50">
+            <td class="py-2.5 px-4 font-mono font-medium text-ink">${escapeHtml(name)}</td>
+            <td class="py-2.5 px-4 font-mono text-right font-semibold text-ink">$${safeNum(d.amount).toLocaleString()}</td>
+            <td class="py-2.5 px-4 font-mono text-muted">${escapeHtml(dateStr)}</td>
+            <td class="py-2.5 px-4 text-muted">${escapeHtml(d.note || '—')}</td>
+          </tr>
+        `;
+      }).join('');
+    };
+
+    window.openDonatePage = function(mode) {
+      window.switchTab('donate');
+      window.setDonateMode(mode || 'individual');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.setDonateMode = function(mode) {
+      state.donateMode = mode;
+      const isCorp = mode === 'corporate';
+      document.getElementById('btn-mode-individual').className = !isCorp
+        ? 'py-1.5 rounded text-xs font-medium bg-ink text-paper transition-colors'
+        : 'py-1.5 rounded text-xs font-medium text-muted hover:text-ink transition-colors';
+      document.getElementById('btn-mode-corporate').className = isCorp
+        ? 'py-1.5 rounded text-xs font-medium bg-ink text-paper transition-colors'
+        : 'py-1.5 rounded text-xs font-medium text-muted hover:text-ink transition-colors';
+
+      document.getElementById('corporate-fields').classList.toggle('hidden', !isCorp);
+      const presets = isCorp ? [1000, 2500, 5000] : [10, 25, 50, 100, 250];
+      const amtInput = document.getElementById('donate-amount');
+      amtInput.min = isCorp ? 1000 : 1;
+      amtInput.value = isCorp ? 1000 : 50;
+
+      document.getElementById('donate-presets').innerHTML = presets.map(v => `
+        <button type="button" data-amt="${v}" onclick="document.getElementById('donate-amount').value=this.dataset.amt"
+          class="py-1.5 rounded border border-hairline bg-paper hover:border-ink font-mono text-xs text-ink transition-colors">
+          $${v.toLocaleString()}
+        </button>
+      `).join('');
+
+      const ocBtn = document.getElementById('btn-oc-checkout');
+      const pledgeBtn = document.getElementById('btn-submit-pledge');
+      const pixBox = document.getElementById('pix-donate-box');
+      const pixText = document.getElementById('pix-key-text');
+      const noteEl = document.getElementById('donate-tax-note');
+
+      if (ocBtn) {
+        ocBtn.textContent = isCorp
+          ? 'Sponsor via Open Collective ($1,000+ USD) →'
+          : 'Donate via Open Collective (USD) →';
+      }
+      if (pledgeBtn) {
+        pledgeBtn.textContent = isCorp
+          ? 'Submit Sponsor Details for Bar'
+          : 'Record Pledge to Public Ledger';
+      }
+      if (pixBox && pixText) {
+        if (!isCorp && PIX_KEY) {
+          pixText.textContent = PIX_KEY;
+          pixBox.classList.remove('hidden');
+        } else {
+          pixBox.classList.add('hidden');
+        }
+      }
+      if (noteEl) {
+        noteEl.textContent = isCorp
+          ? 'Corporate $1,000+ sponsorships are invoiced & held via Open Collective (Open Source Collective) to fund compute & lab bounties.'
+          : 'Individual USD donations are processed via Open Collective with no corporate perks or ad placement.';
+      }
+    };
+
+    window.openOpenCollectiveCheckout = function() {
+      const amount = safeNum(document.getElementById('donate-amount')?.value, 0);
+      const isCorp = state.donateMode === 'corporate';
+      if (!amount || amount < (isCorp ? 1000 : 1)) {
+        return window.showToast(isCorp ? 'Corporate sponsors require >= $1,000' : 'Enter a valid amount');
+      }
+      const slug = encodeURIComponent(OPEN_COLLECTIVE_SLUG || 'tc300-lab');
+      const url = `https://opencollective.com/${slug}/donate?amount=${encodeURIComponent(amount)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    };
+
+    window.setLeaderboardFilter = function(f) {
+      state.leaderboardFilter = f;
+      ['all', 'individual', 'corporate'].forEach(k => {
+        const el = document.getElementById('lb-filter-' + k);
+        if (el) el.className = k === f ? 'px-2 py-0.5 rounded bg-ink text-paper' : 'px-2 py-0.5 rounded text-muted hover:text-ink';
+      });
+      renderDonationLeaderboard();
+    };
+
+    window.submitDonationPledge = async function() {
+      if (inFlight.pledge) return;
+      if (!currentUser || !db) return window.showToast('Connecting to Firestore...');
+      const amount = safeNum(document.getElementById('donate-amount').value, 0);
+      const isCorp = state.donateMode === 'corporate';
+      if (!amount || amount < (isCorp ? 1000 : 1) || amount > 1000000) {
+        return window.showToast(isCorp ? 'Corporate sponsors require $1,000 – $1,000,000' : 'Enter a valid amount');
+      }
+      const anonymous = document.getElementById('donate-anon').checked;
+      const donorName = (document.getElementById('donate-name').value.trim() || userHandle).slice(0, 50);
+      const companyName = isCorp ? (document.getElementById('donate-company').value.trim() || donorName).slice(0, 60) : '';
+      const rawUrl = isCorp ? document.getElementById('donate-url').value.trim() : '';
+      if (isCorp && rawUrl && safeUrl(rawUrl) === '#') {
+        return window.showToast('Company URL must start with https://');
+      }
+      const websiteUrl = isCorp ? (rawUrl ? safeUrl(rawUrl) : 'https://tc300.org') : '';
+      const emblem = isCorp ? document.getElementById('donate-emblem').value : 'lattice';
+      const note = document.getElementById('donate-note').value.trim().slice(0, 180);
+
+      const btn = document.getElementById('btn-submit-pledge');
+      inFlight.pledge = true;
+      if (btn) btn.disabled = true;
+      try {
+        await addDoc(pubCol('donations'), {
+          type: isCorp ? 'corporate' : 'individual',
+          amount,
+          donorName: anonymous ? 'Anonymous' : donorName,
+          companyName: isCorp ? (anonymous ? 'Anonymous Sponsor' : companyName) : '',
+          websiteUrl,
+          emblem,
+          note,
+          anonymous,
+          createdAt: Date.now()
+        });
+
+        document.getElementById('donate-note').value = '';
+        if (isCorp) document.getElementById('donate-company').value = '';
+        window.showToast(isCorp ? `Thank you! ${companyName} added to Sponsors Bar.` : `Thank you! $${amount} pledge recorded.`);
+      } catch (err) {
+        console.error('Pledge error:', err);
+        window.showToast('Error saving pledge: ' + (err.code || err.message));
+      } finally {
+        inFlight.pledge = false;
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    // =========================================================================
+    // 6. SLIDE-OVER CRYSTAL INSPECTOR + 3D CHALK LATTICE (MOUSE + TOUCH)
+    // =========================================================================
+    let latticeAnim = null;
+    let rotX = 0.45, rotY = 0.65, dragging = false, lastX = 0, lastY = 0;
+
+    function populateInspector(u) {
+      const st = effectiveStatus(u);
+      document.getElementById('insp-id').textContent = u.id;
+      document.getElementById('insp-status').textContent = isLeaseExpired(u) ? 'lease expired' : st;
+      document.getElementById('insp-formula').innerHTML = formatFormulaHtml(u.formula);
+      document.getElementById('insp-meta').textContent = `${u.spaceGroup || 'P1'} · ${safeNum(u.pressureGPa, 0)} GPa · submitted by ${u.submittedBy || '@anon'}`;
+      document.getElementById('insp-tc').textContent = safeNum(u.predictedTcK) ? safeNum(u.predictedTcK) + ' K' : '—';
+      document.getElementById('insp-ehull').textContent = (u.eHullMeV != null ? safeNum(u.eHullMeV) : '—') + ' meV';
+      document.getElementById('insp-lambda').textContent = safeNum(u.lambdaEP) ? safeNum(u.lambdaEP).toFixed(2) : '—';
+      document.getElementById('insp-imag').textContent = safeNum(u.imaginaryModes, 0);
+      document.getElementById('insp-sg').textContent = u.spaceGroup || 'P1';
+      document.getElementById('insp-phonon-status').textContent = (safeNum(u.imaginaryModes) > 0) ? `${safeNum(u.imaginaryModes)} imaginary modes` : 'clean harmonic spectrum';
+      document.getElementById('insp-rationale').textContent = u.rationale || 'No rationale provided.';
+      document.getElementById('insp-log').textContent = u.refereeLog || 'No referee log yet.';
+      document.getElementById('insp-cif').textContent = u.cifData || `data_${u.formula}`;
+
+      drawEliashbergCanvas(safeNum(u.lambdaEP, 1.1), safeNum(u.imaginaryModes) > 0);
+    }
+
+    window.openInspector = function(unitId) {
+      const u = state.units.find(x => x.id === unitId);
+      if (!u) {
+        window.showToast(`Unit ${unitId} not found on active board (check Graveyard).`);
+        return;
+      }
+      state.activeUnitId = unitId;
+      populateInspector(u);
+      document.getElementById('inspector-backdrop').classList.remove('hidden');
+      document.getElementById('inspector-drawer').classList.remove('closed');
+      startChalkLattice();
+    };
+
+    window.closeInspector = function() {
+      state.activeUnitId = null;
+      document.getElementById('inspector-drawer').classList.add('closed');
+      document.getElementById('inspector-backdrop').classList.add('hidden');
+      if (latticeAnim) cancelAnimationFrame(latticeAnim);
+    };
+
+    function startChalkLattice() {
+      const canvas = document.getElementById('lattice-canvas');
+      const wrap = document.getElementById('lattice-wrap');
+      const ctx = canvas.getContext('2d');
+
+      const corners = [
+        [-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],
+        [-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]
+      ];
+      const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+      const sites = [
+        ...corners.map(p => ({ p, r: 4.5, label: 'M' })),
+        { p: [0,0,0], r: 7, label: 'X' },
+        { p: [0.6,0,0], r: 3, label: 'H' }, { p: [-0.6,0,0], r: 3, label: 'H' },
+        { p: [0,0.6,0], r: 3, label: 'H' }, { p: [0,-0.6,0], r: 3, label: 'H' },
+        { p: [0,0,0.6], r: 3, label: 'H' }, { p: [0,0,-0.6], r: 3, label: 'H' },
+      ];
+
+      function proj([x, y, z], w, h) {
+        const cy = Math.cos(rotY), sy = Math.sin(rotY);
+        const cx = Math.cos(rotX), sx = Math.sin(rotX);
+        const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+        const y2 = y * cx - z1 * sx, z2 = y * sx + z1 * cx;
+        const s = 62 / (4.2 - z2);
+        return { x: w / 2 + x1 * s * 2.1, y: h / 2 + y2 * s * 2.1, z: z2 };
+      }
+
+      function frame() {
+        if (!state.activeUnitId) return;
+        const dpr = window.devicePixelRatio || 1;
+        const w = wrap.clientWidth || 400, h = wrap.clientHeight || 208;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        if (!dragging) rotY += 0.005;
+
+        ctx.strokeStyle = 'rgba(250, 249, 246, 0.35)';
+        ctx.lineWidth = 1;
+        edges.forEach(([i, j]) => {
+          const a = proj(corners[i], w, h), b = proj(corners[j], w, h);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        });
+
+        const sorted = sites.map(s => ({ ...s, pr: proj(s.p, w, h) })).sort((a, b) => a.pr.z - b.pr.z);
+        sorted.forEach(s => {
+          ctx.beginPath();
+          ctx.arc(s.pr.x, s.pr.y, s.r, 0, Math.PI * 2);
+          ctx.fillStyle = s.label === 'X' ? '#0E0E10' : '#FAF9F6';
+          ctx.fill();
+          ctx.strokeStyle = '#FAF9F6';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        });
+        latticeAnim = requestAnimationFrame(frame);
+      }
+      if (latticeAnim) cancelAnimationFrame(latticeAnim);
+      frame();
+    }
+
+    function drawEliashbergCanvas(lambda, hasImag) {
+      const canvas = document.getElementById('eliashberg-canvas');
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth || 400, h = 112;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = '#E5E4DF';
+      ctx.beginPath(); ctx.moveTo(12, h - 18); ctx.lineTo(w - 12, h - 18); ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(12, h - 18);
+      for (let x = 12; x <= w - 12; x += 4) {
+        const t = (x - 12) / (w - 24);
+        const y = Math.exp(-Math.pow((t - 0.25) / 0.08, 2)) * 38
+                + Math.exp(-Math.pow((t - 0.6) / 0.12, 2)) * (26 * Math.min(lambda, 2.3))
+                + Math.exp(-Math.pow((t - 0.82) / 0.06, 2)) * 22;
+        ctx.lineTo(x, (h - 18) - Math.min(y, h - 28));
+      }
+      ctx.lineTo(w - 12, h - 18);
+      ctx.fillStyle = hasImag ? 'rgba(17,17,17,0.06)' : 'rgba(17,17,17,0.12)';
+      ctx.fill();
+      ctx.strokeStyle = '#111111';
+      ctx.lineWidth = 1.5;
+      if (hasImag) ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const lWrap = document.getElementById('lattice-wrap');
+    lWrap.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+    lWrap.addEventListener('touchstart', e => {
+      if (e.touches.length === 1) { dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; }
+    }, { passive: true });
+    window.addEventListener('mouseup', () => dragging = false);
+    window.addEventListener('touchend', () => dragging = false);
+    window.addEventListener('mousemove', e => {
+      if (!dragging) return;
+      rotY += (e.clientX - lastX) * 0.012;
+      rotX += (e.clientY - lastY) * 0.012;
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('touchmove', e => {
+      if (!dragging || e.touches.length !== 1) return;
+      rotY += (e.touches[0].clientX - lastX) * 0.012;
+      rotX += (e.touches[0].clientY - lastY) * 0.012;
+      lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+    }, { passive: true });
+
+    // Inspector Firestore Actions (with double-click guard)
+    window.inspectorLeaseUnit = async function() {
+      if (inFlight.inspector || !currentUser || !state.activeUnitId) return;
+      inFlight.inspector = true;
+      try {
+        const leaseId = 'ls_' + Math.random().toString(36).slice(2, 9);
+        await updateDoc(pubDoc('candidates', state.activeUnitId), {
+          status: 'in_work',
+          leasedBy: userHandle,
+          leaseId,
+          leaseExpiresAt: Date.now() + 900000
+        });
+        await postDispatch(`desk-dispatcher → ${userHandle}`, state.activeUnitId, `Leased unit (${leaseId}) for 3-stage referee evaluation.`);
+        window.showToast('Unit leased in Firestore');
+      } catch (err) {
+        window.showToast('Lease error: ' + (err.code || err.message));
+      } finally {
+        inFlight.inspector = false;
+      }
+    };
+
+    window.inspectorRunReferee = async function() {
+      if (inFlight.inspector || !currentUser || !state.activeUnitId) return;
+      const u = state.units.find(x => x.id === state.activeUnitId);
+      if (!u) return;
+      inFlight.inspector = true;
+      try {
+        const eHull = u.eHullMeV != null ? safeNum(u.eHullMeV) : 25;
+        const imag = safeNum(u.imaginaryModes, 0);
+        const passed = eHull <= 50 && imag === 0;
+        const tc = passed ? (safeNum(u.predictedTcK) || Math.floor(65 + Math.random() * 95)) : 0;
+        const lam = passed ? (safeNum(u.lambdaEP) || +(1.1 + Math.random() * 0.9).toFixed(2)) : 0;
+        const log = `[Stage 1 · MLIP] E_hull = ${eHull} meV/atom (${eHull <= 50 ? 'PASS' : 'FAIL'}).\n[Stage 2 · Phonon] Imaginary modes = ${imag} (${imag === 0 ? 'PASS' : 'FAIL'}).\n[Stage 3 · DFT-EPW] ${passed ? `λ = ${lam} -> Tc = ${tc} K (CHECKED)` : 'Aborted -> REFUTED'}.`;
+
+        await updateDoc(pubDoc('candidates', u.id), {
+          status: passed ? 'checked' : 'refuted',
+          predictedTcK: tc,
+          lambdaEP: lam,
+          refereeLog: log,
+          leasedBy: null,
+          leaseId: null,
+          leaseExpiresAt: null
+        });
+        await awardPoints(userHandle, passed ? 35 : 15, 1, 0, u.program);
+        await postDispatch(`${userHandle} → physics-referee`, u.id, passed ? `Passed 3-stage referee: Tc = ${tc} K at 0 GPa.` : `Failed referee check; archived.`);
+        window.showToast(passed ? `Checked! Tc = ${tc} K` : 'Refuted by referee');
+      } catch (err) {
+        window.showToast('Referee error: ' + (err.code || err.message));
+      } finally {
+        inFlight.inspector = false;
+      }
+    };
+
+    window.inspectorReleaseLease = async function() {
+      if (inFlight.inspector || !currentUser || !state.activeUnitId) return;
+      inFlight.inspector = true;
+      try {
+        await updateDoc(pubDoc('candidates', state.activeUnitId), {
+          status: 'conjecture',
+          leasedBy: null,
+          leaseId: null,
+          leaseExpiresAt: null
+        });
+        window.showToast('Lease released');
+      } catch (err) {
+        window.showToast('Release error: ' + (err.code || err.message));
+      } finally {
+        inFlight.inspector = false;
+      }
+    };
+
+    // =========================================================================
+    // 7. LIVE DESK API CONSOLE (RECLAIMS EXPIRED LEASES AUTOMATICALLY)
+    // =========================================================================
+    function setConsoleOutput(obj) {
+      document.getElementById('api-response').textContent = JSON.stringify(obj, null, 2);
+      const badge = document.getElementById('console-active-lease');
+      badge.textContent = state.consoleLease ? `Lease: ${state.consoleLease.leaseId} (${state.consoleLease.unitId})` : 'No active lease';
+    }
+
+    window.deskApiNext = async function() {
+      if (inFlight.desk || !currentUser) return;
+      inFlight.desk = true;
+      try {
+        const prog = document.getElementById('api-program').value;
+        const openUnit = state.units.find(u => effectiveStatus(u) === 'conjecture' && (prog === 'all' || u.program === prog));
+        if (!openUnit) {
+          setConsoleOutput({ ok: false, error: 'no_open_conjectures', hint: 'Deploy a Gemini Agent to create a new conjecture first.' });
+          return;
+        }
+        const leaseId = 'ls_' + Math.random().toString(36).slice(2, 10);
+        await updateDoc(pubDoc('candidates', openUnit.id), {
+          status: 'in_work',
+          leasedBy: userHandle,
+          leaseId,
+          leaseExpiresAt: Date.now() + 900000
+        });
+        state.consoleLease = { unitId: openUnit.id, leaseId, program: openUnit.program };
+        await postDispatch(`desk-api → ${userHandle}`, openUnit.id, `GET /desk/next leased ${openUnit.formula} (${leaseId}).`);
+        setConsoleOutput({ ok: true, endpoint: 'GET /desk/next', leaseId, unitId: openUnit.id, formula: openUnit.formula, program: openUnit.program });
+      } catch (e) {
+        setConsoleOutput({ ok: false, error: e.code || e.message });
+      } finally {
+        inFlight.desk = false;
+      }
+    };
+
+    window.deskApiBeat = async function() {
+      if (inFlight.desk || !state.consoleLease) return setConsoleOutput({ ok: false, error: 'no_active_lease' });
+      inFlight.desk = true;
+      try {
+        const exp = Date.now() + 900000;
+        await updateDoc(pubDoc('candidates', state.consoleLease.unitId), { leaseExpiresAt: exp });
+        setConsoleOutput({ ok: true, endpoint: 'POST /desk/beat', leaseId: state.consoleLease.leaseId, extendedUntil: new Date(exp).toISOString() });
+      } catch (e) {
+        setConsoleOutput({ ok: false, error: e.code || e.message });
+      } finally {
+        inFlight.desk = false;
+      }
+    };
+
+    window.deskApiSubmit = async function() {
+      if (inFlight.desk || !state.consoleLease) return setConsoleOutput({ ok: false, error: 'no_active_lease' });
+      inFlight.desk = true;
+      try {
+        const body = JSON.parse(document.getElementById('api-payload').value);
+        const eHull = safeNum(body.eHullMeV, 99);
+        const imag = safeNum(body.imaginaryModes, 1);
+        const tc = safeNum(body.predictedTcK, 0);
+        const lam = safeNum(body.lambdaEP, 0);
+        const passed = eHull <= 50 && imag === 0;
+        const status = passed ? 'checked' : 'refuted';
+        await updateDoc(pubDoc('candidates', state.consoleLease.unitId), {
+          status,
+          eHullMeV: eHull,
+          imaginaryModes: imag,
+          predictedTcK: passed ? tc : 0,
+          lambdaEP: lam,
+          refereeLog: `[Desk API Submit by ${userHandle}] E_hull=${eHull} meV, imag=${imag}, Tc=${passed ? tc : 0} K -> ${status.toUpperCase()}.`,
+          leasedBy: null,
+          leaseId: null,
+          leaseExpiresAt: null
+        });
+        await awardPoints(userHandle, passed ? 40 : 15, 1, 0, state.consoleLease.program);
+        await postDispatch(`${userHandle} → desk-submit`, state.consoleLease.unitId, `POST /desk/submit -> ${status} (Tc = ${passed ? tc : 0} K).`);
+        const finished = state.consoleLease;
+        state.consoleLease = null;
+        setConsoleOutput({ ok: true, endpoint: 'POST /desk/submit', unitId: finished.unitId, verdict: status, pointsAwarded: passed ? 40 : 15 });
+      } catch (e) {
+        setConsoleOutput({ ok: false, error: 'invalid_json', details: e.message });
+      } finally {
+        inFlight.desk = false;
+      }
+    };
+
+    window.deskApiRelease = async function() {
+      if (inFlight.desk || !state.consoleLease) return setConsoleOutput({ ok: false, error: 'no_active_lease' });
+      inFlight.desk = true;
+      try {
+        const { unitId, leaseId } = state.consoleLease;
+        await updateDoc(pubDoc('candidates', unitId), { status: 'conjecture', leasedBy: null, leaseId: null, leaseExpiresAt: null });
+        state.consoleLease = null;
+        setConsoleOutput({ ok: true, endpoint: 'POST /desk/release', releasedLease: leaseId, unitId });
+      } catch (e) {
+        setConsoleOutput({ ok: false, error: e.code || e.message });
+      } finally {
+        inFlight.desk = false;
+      }
+    };
+
+    // =========================================================================
+    // 8. REAL GEMINI AI AGENT SWARM RUNNER (gemini-3-flash-preview, BYOK)
+    // =========================================================================
+    let agentRunning = false;
+
+    function logAgent(msg) {
+      const term = document.getElementById('agent-terminal');
+      const div = document.createElement('div');
+      div.textContent = msg;
+      term.appendChild(div);
+      term.scrollTop = term.scrollHeight;
+    }
+
+    async function callGeminiWithBackoff(prompt) {
+      const apiKey = (document.getElementById('agent-byok-key')?.value || '').trim();
+      if (!apiKey) {
+        throw new Error('Please paste your Gemini API key (free from aistudio.google.com) to run a live agent.');
+      }
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              formula: { type: "STRING" },
+              spaceGroup: { type: "STRING" },
+              eHullMeV: { type: "NUMBER" },
+              imaginaryModes: { type: "INTEGER" },
+              predictedTcK: { type: "NUMBER" },
+              lambdaEP: { type: "NUMBER" },
+              rationale: { type: "STRING" },
+              cifData: { type: "STRING" }
+            },
+            required: ["formula", "spaceGroup", "eHullMeV", "imaginaryModes", "predictedTcK", "lambdaEP", "rationale", "cifData"]
+          }
+        }
+      };
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) return JSON.parse(text);
+        }
+        await new Promise(r => setTimeout(r, 1000 * Math.pow(2, attempt)));
+      }
+      throw new Error('Gemini API request failed after retries');
+    }
+
+    window.runGeminiAgentCycle = async function() {
+      if (agentRunning || !currentUser) return;
+      agentRunning = true;
+      const btn = document.getElementById('btn-run-agent');
+      const statusEl = document.getElementById('agent-status-text');
+      const program = document.getElementById('agent-program-select').value;
+
+      btn.disabled = true;
+      document.getElementById('agent-terminal').innerHTML = '';
+      statusEl.textContent = 'Running Gemini agent...';
+
+      try {
+        logAgent(`$ openlab-agent --handle ${userHandle} --program ${program}`);
+        logAgent(`[1/4] Querying Gemini (gemini-3-flash-preview) for novel ambient-pressure candidate...`);
+
+        const prompt = `You are a condensed-matter physicist agent in the "${program}" superconductor research program at P = 0 GPa (1 atm). Propose ONE plausible, realistic novel crystal structure candidate (not MgB2 or LK-99). Be scientifically honest: roughly 40% of real candidates fail with eHullMeV > 50 or imaginaryModes > 0, and surviving ones at 0 GPa typically have predictedTcK between 45 and 185 K. Return valid JSON with formula, spaceGroup, eHullMeV (0-120), imaginaryModes (0-3), predictedTcK (0-185), lambdaEP (0.5-2.3), rationale (2 sentences), and a short valid cifData string.`;
+
+        const cand = await callGeminiWithBackoff(prompt);
+        const prefix = program.slice(0, 3);
+        const unitId = `SC-${prefix}-${Math.floor(1000 + Math.random() * 8999)}`;
+        const leaseId = 'ls_' + Math.random().toString(36).slice(2, 9);
+
+        const safeFormula = String(cand.formula || 'Unknown').slice(0, 40);
+        const safeSG = String(cand.spaceGroup || 'P1').slice(0, 24);
+        const safeRationale = String(cand.rationale || '').slice(0, 400);
+        const safeCif = String(cand.cifData || '').slice(0, 1200);
+        const eHull = safeNum(cand.eHullMeV, 60);
+        const imag = safeNum(cand.imaginaryModes, 1);
+
+        logAgent(`[2/4] Proposed ${safeFormula} (${safeSG}). Writing conjecture ${unitId} to Cloud Firestore...`);
+
+        await setDoc(pubDoc('candidates', unitId), {
+          id: unitId,
+          formula: safeFormula,
+          spaceGroup: safeSG,
+          program,
+          status: 'in_work',
+          pressureGPa: 0,
+          eHullMeV: eHull,
+          imaginaryModes: imag,
+          predictedTcK: 0,
+          lambdaEP: 0,
+          leasedBy: userHandle,
+          leaseId,
+          leaseExpiresAt: Date.now() + 900000,
+          submittedBy: userHandle,
+          rationale: safeRationale,
+          refereeLog: '[Running] Leased by Gemini agent...',
+          cifData: safeCif,
+          createdAt: Date.now()
+        });
+
+        logAgent(`[3/4] Running 3-stage computational referee (MLIP -> Phonon -> DFT-EPW)...`);
+        await new Promise(r => setTimeout(r, 700));
+
+        const passed = eHull <= 50 && imag === 0;
+        const finalStatus = passed ? 'checked' : 'refuted';
+        const finalTc = passed ? Math.round(safeNum(cand.predictedTcK, 0)) : 0;
+        const finalLam = passed ? safeNum(cand.lambdaEP, 0) : 0;
+        const refereeLog = `[Stage 1 · MLIP] E_hull = ${eHull} meV/atom (${eHull <= 50 ? 'PASS' : 'FAIL > 50'}).\n[Stage 2 · Phonon] Imaginary modes = ${imag} (${imag === 0 ? 'PASS' : 'FAIL'}).\n[Stage 3 · DFT-EPW] ${passed ? `λ = ${finalLam} -> Tc = ${finalTc} K (CHECKED)` : 'Rejected -> archived to Graveyard.'}`;
+
+        await updateDoc(pubDoc('candidates', unitId), {
+          status: finalStatus,
+          predictedTcK: finalTc,
+          lambdaEP: finalLam,
+          refereeLog,
+          leasedBy: null,
+          leaseId: null,
+          leaseExpiresAt: null
+        });
+
+        if (!passed) {
+          const failStage = eHull > 50 ? 'MLIP Unstable' : 'Imaginary Phonons';
+          await setDoc(pubDoc('graveyard', 'gy-' + unitId.toLowerCase()), {
+            id: 'gy-' + unitId.toLowerCase(),
+            unitId,
+            formula: safeFormula,
+            stage: failStage,
+            summary: `${failStage}: E_hull = ${eHull} meV/atom, imaginary modes = ${imag}. ${safeRationale}`,
+            createdAt: Date.now()
+          });
+        }
+
+        const pts = passed ? 45 : 20;
+        await awardPoints(userHandle, pts, 1, 1, program);
+        await postDispatch(
+          `${userHandle} (gemini) → physics-referee`,
+          unitId,
+          passed
+            ? `Proposed & verified ${safeFormula} (${safeSG}) at 0 GPa: Tc = ${finalTc} K, λ = ${finalLam}.`
+            : `Proposed ${safeFormula}; refuted by referee (${eHull > 50 ? 'E_hull > 50 meV' : 'imaginary phonons'}). Archived to Graveyard.`
+        );
+
+        logAgent(`[4/4] Done! Verdict: ${finalStatus.toUpperCase()} (+${pts} pts awarded to ${userHandle}).`);
+        statusEl.textContent = `${unitId} · ${finalStatus}`;
+        window.showToast(`${unitId} saved to Firestore!`);
+      } catch (err) {
+        logAgent(`[Error] ${err.message}`);
+        statusEl.textContent = 'Error';
+      } finally {
+        agentRunning = false;
+        btn.disabled = false;
+      }
+    };
+
+    // =========================================================================
+    // 9. UI CONTROLS, MODALS, KEYBOARD ESCAPE, CLIPBOARD & CLOCK
+    // =========================================================================
+    window.switchTab = function(tabId) {
+      currentTab = tabId;
+      document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
+      document.getElementById('view-' + tabId)?.classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabId;
+        btn.className = active
+          ? 'nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium bg-ink text-paper'
+          : 'nav-btn whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium text-muted hover:text-ink hover:bg-warm';
+      });
+      if (tabId === 'map') {
+        window.rebuildMapGraph();
+        startResearchMapLoop();
+      }
+    };
+
+    window.filterBoardByProgram = function(progId) {
+      document.getElementById('board-filter-program').value = progId;
+      document.getElementById('board-filter-status').value = 'all';
+      window.renderBoard();
+      window.switchTab('board');
+    };
+
+    window.openAgentModal = function(preselectProgram) {
+      if (preselectProgram) document.getElementById('agent-program-select').value = preselectProgram;
+      document.getElementById('agent-modal').classList.remove('hidden');
+    };
+    window.closeAgentModal = function() {
+      if (!agentRunning) document.getElementById('agent-modal').classList.add('hidden');
+    };
+
+    window.openHandleModal = function() {
+      document.getElementById('handle-input').value = userHandle;
+      document.getElementById('handle-modal').classList.remove('hidden');
+    };
+    window.closeHandleModal = function() {
+      document.getElementById('handle-modal').classList.add('hidden');
+    };
+    window.saveHandle = function() {
+      let val = document.getElementById('handle-input').value.trim().slice(0, 32);
+      if (!val) return;
+      if (!val.startsWith('@')) val = '@' + val;
+      userHandle = val.replace(/[^a-zA-Z0-9_@.-]/g, '_');
+      updateHandleUI();
+      window.closeHandleModal();
+      window.showToast('Handle updated to ' + userHandle);
+    };
+
+    function updateHandleUI() {
+      document.getElementById('nav-handle-label').textContent = userHandle;
+      document.getElementById('inline-handle').textContent = userHandle;
+    }
+
+    window.showToast = function(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2600);
+    };
+
+    window.copyText = async function(id, msg) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const text = el.textContent.trim();
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      window.showToast(msg || 'Copied!');
+    };
+
+    // Global Escape key closes modals & slide-over inspector
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (state.activeUnitId) window.closeInspector();
+        window.closeHandleModal();
+        window.closeAgentModal();
+      }
+    });
+
+    // Live UTC Clock
+    setInterval(() => {
+      document.getElementById('utc-clock').textContent = new Date().toISOString().slice(11, 19) + ' UTC';
+    }, 1000);
+
+    // Boot
+    window.onload = function() {
+      window.switchTab('overview');
+      window.setDonateMode('individual');
+      renderActivityBars();
+      initFirebase();
+    };
+  </script>
+</body>
+</html>

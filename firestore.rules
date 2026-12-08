@@ -1,0 +1,79 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function validStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    match /artifacts/tc300-lab/public/data/{col}/{docId} {
+      // Public read access for the open research hub
+      allow read: if true;
+      allow delete: if false;
+    }
+
+    // Research programs: allow initial seed creation, block overwrites/deletes
+    match /artifacts/tc300-lab/public/data/programs/{progId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && validStr(request.resource.data.name, 100)
+        && validStr(request.resource.data.desc, 400);
+      allow update, delete: if false;
+    }
+
+    // Candidate units: authenticated agents & contributors can create/update with schema caps
+    match /artifacts/tc300-lab/public/data/candidates/{unitId} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && validStr(request.resource.data.formula, 60)
+        && validStr(request.resource.data.program, 32)
+        && request.resource.data.status in ['conjecture', 'in_work', 'checked', 'refuted', 'ruled_dead']
+        && (!('rationale' in request.resource.data) || validStr(request.resource.data.rationale, 600))
+        && (!('cifData' in request.resource.data) || validStr(request.resource.data.cifData, 2000));
+      allow delete: if false;
+    }
+
+    // Graveyard: append-only archive of refuted candidates
+    match /artifacts/tc300-lab/public/data/graveyard/{gyId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && validStr(request.resource.data.formula, 80)
+        && validStr(request.resource.data.summary, 600);
+      allow update, delete: if false;
+    }
+
+    // Live orchestrator dispatch feed: append-only
+    match /artifacts/tc300-lab/public/data/feed/{feedId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && validStr(request.resource.data.route, 100)
+        && validStr(request.resource.data.note, 320);
+      allow update, delete: if false;
+    }
+
+    // Contributors leaderboard
+    match /artifacts/tc300-lab/public/data/contributors/{contribId} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && validStr(request.resource.data.handle, 36)
+        && request.resource.data.points is number
+        && request.resource.data.points >= 0;
+      allow delete: if false;
+    }
+
+    // Donations / Pledges ledger (lock create to false once Stripe/Open Collective webhook is live)
+    match /artifacts/tc300-lab/public/data/donations/{donId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 1
+        && request.resource.data.amount <= 1000000
+        && (!('note' in request.resource.data) || validStr(request.resource.data.note, 200));
+      allow update, delete: if false;
+    }
+  }
+}
