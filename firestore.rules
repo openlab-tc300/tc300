@@ -1,6 +1,7 @@
 rules_version = '2';
 // OpenLab · Tc = 300 K: Firestore security rules.
-// Every write the website (app.js) performs is listed here; anything else is refused.
+// Every write the website (app.js) and the volunteer worker (tc300-worker, Stage 1 ML screen)
+// performs is listed here; anything else is refused. Tests: tc300-worker/rules-tests.
 // Paste into Firebase console -> Firestore Database -> Rules, then Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -17,6 +18,7 @@ service cloud.firestore {
     function candPath(id) {
       return /databases/$(database)/documents/artifacts/tc300-lab/public/data/candidates/$(id);
     }
+    function sha256Hex(s) { return hashing.sha256(s).toHexString().lower(); }
 
     // ---------- programs & donations: shown from code / handled off-site. No client access. ----------
     match /artifacts/tc300-lab/public/data/programs/{id} {
@@ -33,7 +35,6 @@ service cloud.firestore {
 
       function d() { return request.resource.data; }
       function old() { return resource.data; }
-      function changed() { return d().diff(old()).affectedKeys(); }
       // A lease lasts 15 minutes from leasedAt (server time). Missing/null leasedAt = no live lease.
       function leaseExpired() {
         return !('leasedAt' in old()) || old().leasedAt == null
@@ -55,7 +56,59 @@ service cloud.firestore {
           || (d().status == 'refuted' && (d().eHullMeV > 50 || d().imaginaryModes > 0 || d().predictedTcK < 293));
       }
 
-      // Create: Gemini agent proposes a candidate (open conjecture, or leased to the creator).
+      // AI-guess numbers say "passes" (used when a worker gives an AI-screened candidate back).
+      function aiNumbersPass() {
+        return validNumbers() && d().eHullMeV <= 50 && d().imaginaryModes == 0 && d().predictedTcK >= 293;
+      }
+      function noAiNumbers() {
+        return d().eHullMeV == null && d().imaginaryModes == null && d().predictedTcK == null && d().lambdaEP == null;
+      }
+      // A worker could not run Stage 1 on this candidate; says why, tied to the exact CIF.
+      function validSkip() {
+        let m = request.resource.data.mlSkip;
+        return m is map
+          && m.keys().hasOnly(['reason', 'cifSha256', 'workerUid', 'at'])
+          && m.keys().hasAll(['reason', 'cifSha256', 'workerUid', 'at'])
+          && nonEmptyStr(m.reason, 200)
+          && m.workerUid == uid()
+          && m.at == request.time
+          && m.cifSha256 == sha256Hex(old().cifData);
+      }
+      // Provenance of an ML Stage-1 result ("ML-computed, approximate — not DFT"). Every value is
+      // size-capped, so the whole map stays well under 2 KB.
+      function validStage1() {
+        let m = request.resource.data.mlStage1;
+        return m is map
+          && m.keys().hasOnly(['label', 'model', 'modelVersion', 'packages', 'device', 'workerVersion',
+               'workerUid', 'workerHandle', 'cifSha256', 'relaxedFormula', 'relaxedSpaceGroup',
+               'volumeChangePct', 'fmaxEvA', 'hullDistMeV', 'nRefPhases', 'refSource', 'supercell',
+               'qMesh', 'imagTolTHz', 'minFreqTHz', 'runtimeS', 'tc', 'completedAt'])
+          && m.keys().hasAll(['label', 'model', 'modelVersion', 'packages', 'device', 'workerUid',
+               'cifSha256', 'nRefPhases', 'supercell', 'qMesh', 'imagTolTHz', 'runtimeS', 'completedAt'])
+          && m.label == 'ML-computed, approximate — not DFT'
+          && nonEmptyStr(m.model, 80) && validStr(m.modelVersion, 80)
+          && validStr(m.packages, 300) && validStr(m.device, 60)
+          && validStr(m.get('workerVersion', ''), 20) && validStr(m.get('workerHandle', ''), 32)
+          && validStr(m.get('relaxedFormula', ''), 60) && validStr(m.get('relaxedSpaceGroup', ''), 24)
+          && validStr(m.get('refSource', ''), 120) && validStr(m.get('tc', ''), 40)
+          && m.get('volumeChangePct', 0) is number && m.get('fmaxEvA', 0) is number
+          && m.get('hullDistMeV', 0) is number && m.get('minFreqTHz', 0) is number
+          && m.workerUid == uid()
+          && m.cifSha256 == sha256Hex(old().cifData)
+          && intIn(m.nRefPhases, 1, 200)
+          && nonEmptyStr(m.supercell, 40) && nonEmptyStr(m.qMesh, 40)
+          && numIn(m.imagTolTHz, 0, 1)
+          && intIn(m.runtimeS, 0, 1000000)
+          && m.completedAt == request.time;
+      }
+      // ML status must match the ML numbers. Tc is not part of Stage 1.
+      function mlVerdictMatches() {
+        return (d().status == 'ml_stable' && d().mlEHullMeV <= 50 && d().mlImaginaryModes == 0)
+          || (d().status == 'refuted' && (d().mlEHullMeV > 50 || d().mlImaginaryModes > 0));
+      }
+
+      // Create: a Gemini agent (AI-guessed numbers) or a worker (structure file, no guessed numbers)
+      // proposes a candidate: an open conjecture, or leased to the creator.
       allow create: if signedIn()
         && unitId.matches('^SC-(hyd|cla|unc|kag)-[a-z0-9]{8}$')
         && d().keys().hasOnly(['formula', 'spaceGroup', 'program', 'status', 'pressureGPa',
@@ -72,45 +125,74 @@ service cloud.firestore {
         && validStr(d().spaceGroup, 24)
         && d().program in ['hydrides', 'clathrates', 'unconventional', 'kagome']
         && d().pressureGPa == 0
-        && validNumbers()
         && validStr(d().rationale, 600)
-        && validStr(d().cifData, 2000)
         && d().refereeLog == ''
         && validHandle(d().submittedBy)
-        && d().source == 'gemini'
+        && (
+          (d().source == 'gemini' && validNumbers() && validStr(d().cifData, 2000))
+          // Worker: a real structure file is required, and no guessed numbers are allowed.
+          || (d().source == 'worker' && noAiNumbers()
+              && nonEmptyStr(d().cifData, 2000) && d().cifData.matches('(?s).*_cell_length_a.*'))
+        )
         && (
           (d().status == 'conjecture' && leaseCleared())
           || (d().status == 'in_work' && d().leaseUid == uid() && d().leasedBy == d().submittedBy
               && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time)
         );
 
-      allow update: if signedIn() && (
-        // 1. Take a lease: only on an open conjecture or an expired lease (no lease stealing).
-        (
-          (old().status == 'conjecture' || (old().status == 'in_work' && leaseExpired()))
-          && changed().hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'])
-          && d().status == 'in_work' && d().leaseUid == uid() && validHandle(d().leasedBy)
-          && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time
-        )
-        // 2. Heartbeat: the lease holder extends the lease.
-        || (
-          holdsLease() && changed().hasOnly(['leasedAt']) && d().leasedAt == request.time
-        )
-        // 3. Release: the lease holder gives it back as an open conjecture.
-        || (
-          holdsLease()
-          && changed().hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'])
-          && d().status == 'conjecture' && leaseCleared()
-        )
-        // 4. Submit a screening verdict: only the lease holder, and the verdict must fit the numbers.
-        || (
-          holdsLease()
-          && changed().hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt',
-               'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'refereeLog'])
-          && leaseCleared() && validNumbers() && verdictMatchesNumbers()
-          && validStr(d().refereeLog, 1000)
-        )
-      );
+      // Updates. The changed-key set (ch) and the lease check (held) are computed once (let), and each
+      // branch tests a cheap distinguishing condition first, to stay well inside Firestore's limit of
+      // 1000 evaluated expressions per request.
+      function updateOk() {
+        let ch = request.resource.data.diff(resource.data).affectedKeys();
+        let held = holdsLease();
+        return
+          // 1. Take a lease: only on an open conjecture, an AI-screened candidate (so a worker can
+          //    compute it for real) or an expired lease (no lease stealing). A new lease always has a
+          //    new leaseId, also when someone re-takes their own expired lease.
+          (
+            d().status == 'in_work' && ch.hasAny(['leaseId'])
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'])
+            && (old().status == 'conjecture' || old().status == 'checked'
+                || (old().status == 'in_work' && leaseExpired()))
+            && d().leaseUid == uid() && validHandle(d().leasedBy)
+            && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time
+          )
+          // 2. Heartbeat: the lease holder extends the lease.
+          || (
+            held && ch.hasOnly(['leasedAt']) && d().leasedAt == request.time
+          )
+          // 3. Release: the lease holder gives it back as an open conjecture (or, if its AI numbers
+          //    pass, as AI-screened again). A worker may add mlSkip saying why it could not run.
+          || (
+            held && (d().status == 'conjecture' || d().status == 'checked')
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'mlSkip'])
+            && leaseCleared()
+            && (d().status == 'conjecture' || aiNumbersPass())
+            && (!ch.hasAny(['mlSkip']) || validSkip())
+          )
+          // 4. Submit an AI screening verdict: only the lease holder; the verdict must fit the numbers.
+          || (
+            held && (d().status == 'checked' || d().status == 'refuted') && !ch.hasAny(['mlStage1'])
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt',
+                 'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'refereeLog'])
+            && leaseCleared() && validNumbers() && verdictMatchesNumbers()
+            && validStr(d().refereeLog, 1000)
+          )
+          // 5. Submit an ML Stage-1 result (worker): only the lease holder, only once, only the ml*
+          //    fields + status + lease fields + refereeLog. AI-guess fields cannot be touched here.
+          || (
+            held && ch.hasAny(['mlStage1']) && !('mlStage1' in old())
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt',
+                 'mlEHullMeV', 'mlImaginaryModes', 'mlStage1', 'refereeLog'])
+            && leaseCleared()
+            && numIn(d().mlEHullMeV, 0, 10000) && intIn(d().mlImaginaryModes, 0, 1000)
+            && mlVerdictMatches()
+            && validStr(d().refereeLog, 2000)
+            && validStage1()
+          );
+      }
+      allow update: if signedIn() && updateOk();
     }
 
     // ---------- graveyard: one archive entry per refuted candidate, append-only ----------

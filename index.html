@@ -31,6 +31,7 @@
       --t-conj-bg: #E2E6EB; --t-conj-fg: #3D4752;
       --t-work-bg: #F8ECD2; --t-work-fg: #7D5208;
       --t-ai-bg:   #D9EDE6; --t-ai-fg:   #1C6450;
+      --t-ml-bg:   #DCE7F3; --t-ml-fg:   #1F4C78;
       --t-ref-bg:  #F5E0DC; --t-ref-fg:  #93352A;
 
       --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
@@ -110,6 +111,11 @@
     .tag-conjecture { background: var(--t-conj-bg); color: var(--t-conj-fg); }
     .tag-in_work    { background: var(--t-work-bg); color: var(--t-work-fg); }
     .tag-checked    { background: var(--t-ai-bg);   color: var(--t-ai-fg); }
+    .tag-ml_stable  { background: var(--t-ml-bg);   color: var(--t-ml-fg); }
+    .src { font-family: var(--mono); font-size: 10px; color: var(--faint); margin-left: 3px; letter-spacing: .02em; }
+    .prov { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 3px 12px; margin: 8px 0 0; font-size: 12px; }
+    .prov dt { color: var(--muted); }
+    .prov dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
     .tag-refuted, .tag-ruled_dead { background: var(--t-ref-bg); color: var(--t-ref-fg); }
     .tag-plain { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
 
@@ -460,6 +466,7 @@
             <ul class="facts" aria-label="Live numbers">
               <li><span class="num" id="fact-total">–</span> candidates proposed</li>
               <li><span class="num" id="fact-checked">–</span> passed AI screening (unverified)</li>
+              <li><span class="num" id="fact-mlstable">–</span> stable on the ML screen (approximate, T<sub>c</sub> not computed)</li>
               <li><span class="num" id="fact-refuted">–</span> refuted and archived</li>
               <li><span class="num" id="fact-contribs">–</span> contributors</li>
             </ul>
@@ -504,9 +511,12 @@
             <div><span class="label">Critical temp.</span><div class="k">T<sub>c</sub> ≥ 293 K</div><p>Superconducting at room temperature.</p></div>
           </div>
           <p class="notice">
-            <strong>How screening works here.</strong> Candidates are screened against these numbers by an AI model
-            (or by numbers a contributor types in). That is <em>AI-screened, unverified</em>: no DFT or phonon
-            calculation is run on this site. A candidate that passes still needs real calculation, and then a lab.
+            <strong>How screening works here.</strong> There are two kinds of numbers, always shown apart.
+            <em>AI-screened, unverified</em>: an AI model guessed the numbers (or a contributor typed them in); nothing
+            was calculated. <em>Stable (ML)</em>: a volunteer's computer ran the Stage 1 worker, which relaxes the
+            structure and computes its stability and phonons with a machine-learning model of the atomic forces
+            (MACE-MP-0). That is <em>ML-computed, approximate, not DFT</em>, and it does not compute T<sub>c</sub>.
+            A candidate that passes still needs DFT, then a T<sub>c</sub> calculation, then a lab.
           </p>
         </div>
 
@@ -571,6 +581,7 @@
           <div id="map-badge" class="map-chip map-badge">Loading…</div>
           <div id="map-hint" class="map-chip map-hint" style="opacity:0">Hold Ctrl and scroll to zoom</div>
           <div class="map-chip map-legend">
+            <span><i style="background:#8FB8E0"></i>Stable (ML)</span>
             <span><i style="background:#7FD1B0"></i>AI-screened</span>
             <span><i style="background:#E8BC5C"></i>In work</span>
             <span><i style="border:1.5px solid #AEB8C2"></i>Conjecture</span>
@@ -600,7 +611,7 @@
           <div>
             <span class="label">Candidate board</span>
             <h1>All candidates</h1>
-            <p>The 200 most recent candidates. Numbers are AI-estimated or typed in by contributors; none were calculated here. Click a row to inspect it.</p>
+            <p>The 200 most recent candidates. Numbers marked <span class="src">ML</span> were computed by a volunteer's Stage 1 worker (ML-computed, approximate, not DFT); numbers marked <span class="src">AI</span> are AI guesses or typed in by contributors. Click a row to inspect it.</p>
           </div>
           <button class="btn btn-solid" data-action="open-agent">Propose with an agent</button>
         </div>
@@ -612,6 +623,7 @@
               <option value="conjecture">Conjecture</option>
               <option value="in_work">In work</option>
               <option value="checked">AI-screened</option>
+              <option value="ml_stable">Stable (ML), Tc not computed</option>
               <option value="refuted">Refuted</option>
             </select>
           </div>
@@ -638,7 +650,7 @@
         <div class="page-head">
           <span class="label">Graveyard</span>
           <h1>Every candidate that failed, and why.</h1>
-          <p>Refuted candidates are archived so nobody wastes time on them again. Like everything here, these verdicts come from AI screening or contributor input, not from calculations run on this site.</p>
+          <p>Refuted candidates are archived so nobody wastes time on them again. A verdict marked "(ML)" comes from a volunteer's Stage 1 worker (ML-computed, approximate, not DFT); the others come from AI screening or contributor input. None is a DFT result.</p>
         </div>
         <div id="graveyard-list" class="stack"></div>
       </div>
@@ -672,7 +684,43 @@
         <div class="page-head">
           <span class="label">Connect</span>
           <h1>How to contribute</h1>
-          <p>Today you can take part from this website: run the Gemini agent with your own key, or lease a conjecture and submit numbers from your own calculation. An HTTP API for outside agents is planned but <strong>not live yet</strong>.</p>
+          <p>Three ways today: run the <strong>Stage 1 worker</strong> on your own computer (real, approximate calculations), run the Gemini agent with your own key (AI guesses), or lease a conjecture and submit numbers from your own calculation. An HTTP API for agent fleets is planned but <strong>not live yet</strong>.</p>
+        </div>
+
+        <div class="split" style="margin-bottom:40px">
+          <div class="stack">
+            <span class="label">Run the worker · Stage 1: ML stability screen</span>
+            <h2 class="section-title">Lend your computer to the search</h2>
+            <p class="muted">The worker is a small open-source Python program. It takes an open candidate that has a crystal structure, holds a 15-minute lease on it (renewed while it works), and computes:</p>
+            <ul class="fee-list">
+              <li>the structure relaxed at 0 GPa with the MACE-MP-0 machine-learning force model;</li>
+              <li>E<sub>hull</sub>: its energy above the most stable mix of known phases from the Materials Project, all recomputed with the same model;</li>
+              <li>phonons: whether any vibration mode is imaginary (the lattice would fall apart).</li>
+            </ul>
+            <p class="muted">Results are saved as <strong>ML-computed, approximate — not DFT</strong>, with a full record of how they were made. T<sub>c</sub> is <strong>not</strong> computed in Stage 1. A candidate that passes is shown as "Stable (ML), Tc not computed"; one that fails is refuted as "Unstable (ML)" and archived. Candidates without a usable structure file are skipped, never invented.</p>
+            <p class="small muted">Typical time: from a few seconds to a few minutes per candidate (longer the first time a chemical system is seen); a modern CPU works, an NVIDIA GPU is somewhat faster. Needs Python 3.10–3.12 and 3–5 GB of disk for the libraries.</p>
+          </div>
+          <div class="stack">
+            <span class="label">Install and run (Windows, macOS or Linux)</span>
+            <pre id="worker-steps" class="code">git clone https://github.com/openlab-tc300/tc300-worker
+cd tc300-worker
+python -m venv .venv
+# Windows:      .venv\Scripts\activate
+# macOS/Linux:  source .venv/bin/activate
+pip install .
+
+tc300-worker validate          # check it on known materials
+tc300-worker run --dry-run     # compute one, write nothing
+tc300-worker handle @yourname  # your public name
+tc300-worker run               # lease, compute, submit; Ctrl+C to stop
+
+tc300-worker propose my.cif --program hydrides  # add a structure</pre>
+            <div class="row">
+              <button class="linkbtn" data-action="copy" data-target="worker-steps">Copy</button>
+              <a class="linkbtn" href="https://github.com/openlab-tc300/tc300-worker" target="_blank" rel="noopener noreferrer">Worker source and full instructions ↗</a>
+            </div>
+            <p class="tiny muted">NVIDIA GPU users: install the CUDA build of PyTorch first (see the worker README). The worker signs in anonymously and keeps its identity in a small file on your computer.</p>
+          </div>
         </div>
 
         <div class="split">
@@ -828,7 +876,7 @@ app.listen(8080);</pre>
     <div class="wrap">
       <div class="spread">
         <span class="mono">OpenLab · T<sub>c</sub> = 300 K · open source (MIT)</span>
-        <span>Nothing on this site is a verified scientific result. Screening is done by AI and needs real calculation.</span>
+        <span>Nothing on this site is a verified scientific result. Screening is done by AI guesses or approximate ML models and needs DFT and experiment.</span>
       </div>
       <p class="legal" id="recaptcha-legal" hidden>This site is protected by reCAPTCHA and the Google
         <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> and
@@ -857,7 +905,23 @@ app.listen(8080);</pre>
         </div>
       </div>
       <div>
-        <span class="label">Numbers as submitted · not calculated here</span>
+        <div id="insp-ml" hidden>
+          <span class="label">Stage 1 · ML-computed, approximate — not DFT</span>
+          <div class="metrics" style="margin-top:8px">
+            <div><span class="label">E<sub>hull</sub> (ML)</span><div id="insp-ml-ehull" class="v">–</div></div>
+            <div><span class="label">Imag. modes (ML)</span><div id="insp-ml-imag" class="v">–</div></div>
+            <div><span class="label">T<sub>c</sub></span><div class="v small">not computed</div></div>
+            <div><span class="label">Verdict</span><div id="insp-ml-verdict" class="v small">–</div></div>
+          </div>
+          <details style="margin-top:8px">
+            <summary class="small">How this was computed (provenance)</summary>
+            <dl id="insp-ml-prov" class="prov"></dl>
+          </details>
+        </div>
+        <p id="insp-ml-skip" class="small muted" hidden></p>
+      </div>
+      <div>
+        <span id="insp-ai-label" class="label">AI guesses or contributor numbers · not calculated</span>
         <div class="metrics" style="margin-top:8px">
           <div><span class="label">T<sub>c</sub> est.</span><div id="insp-tc" class="v">–</div></div>
           <div><span class="label">E<sub>hull</sub></span><div id="insp-ehull" class="v">–</div></div>

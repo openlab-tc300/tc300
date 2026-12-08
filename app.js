@@ -56,7 +56,12 @@ const PROGRAMS = [
 ];
 const PROGRAM_BY_ID = Object.fromEntries(PROGRAMS.map(p => [p.id, p]));
 
-const STATUS_LABEL = { conjecture: 'Conjecture', in_work: 'In work', checked: 'AI-screened', refuted: 'Refuted', ruled_dead: 'Refuted' };
+const STATUS_LABEL = {
+  conjecture: 'Conjecture', in_work: 'In work', checked: 'AI-screened',
+  ml_stable: 'Stable (ML), Tc not computed', refuted: 'Refuted', ruled_dead: 'Refuted',
+};
+// Written by the volunteer worker (tc300-worker, Stage 1). Must match firestore.rules.
+const ML_LABEL = 'ML-computed, approximate — not DFT';
 
 // =========================================================================
 // 1. SMALL HELPERS
@@ -115,6 +120,16 @@ function fmtNum(v, digits = 0, unit = '') {
   const n = Number(v);
   if (!Number.isFinite(n)) return '–';
   return (digits ? n.toFixed(digits) : String(Math.round(n * 10) / 10)) + unit;
+}
+// Stage-1 ML results are kept apart from AI guesses: show the ML number when there is one.
+function hasMl(u) { return !!(u && u.mlStage1 && u.mlEHullMeV != null); }
+function numCell(u, mlKey, aiKey) {
+  if (hasMl(u)) return `${fmtNum(u[mlKey])}<span class="src" title="${escapeHtml(ML_LABEL)}">ML</span>`;
+  if (u[aiKey] === null || u[aiKey] === undefined) return '–';
+  return `${fmtNum(u[aiKey])}<span class="src" title="AI guess or contributor number, not calculated">AI</span>`;
+}
+function hasAiNumbers(u) {
+  return ['eHullMeV', 'imaginaryModes', 'predictedTcK'].every(k => u[k] !== null && u[k] !== undefined && u[k] !== '');
 }
 function timeAgo(ts) {
   const ms = tsMillis(ts);
@@ -440,12 +455,14 @@ function renderStats() {
   const units = state.units;
   const total = units.length;
   const checked = units.filter(u => u.status === 'checked').length;
+  const mlStable = units.filter(u => u.status === 'ml_stable').length;
   const refuted = units.filter(u => u.status === 'refuted' || u.status === 'ruled_dead').length;
   const contribs = state.contributors.length;
   const plus = (n, lim) => n >= lim ? n + '+' : String(n);
   const ready = state.conn === 'live';
   $('fact-total').textContent = ready ? plus(total, LIMITS.candidates) : '–';
   $('fact-checked').textContent = ready ? String(checked) : '–';
+  $('fact-mlstable').textContent = ready ? String(mlStable) : '–';
   $('fact-refuted').textContent = ready ? String(refuted) : '–';
   $('fact-contribs').textContent = ready ? plus(contribs, LIMITS.contributors) : '–';
   const pill = $('hero-pill');
@@ -519,10 +536,10 @@ function renderPrograms() {
   if (!el) return;
   el.innerHTML = PROGRAMS.map(p => {
     const pUnits = state.units.filter(u => u.program === p.id);
-    const c = { conjecture: 0, in_work: 0, checked: 0, refuted: 0 };
+    const c = { conjecture: 0, in_work: 0, checked: 0, ml_stable: 0, refuted: 0 };
     pUnits.forEach(u => { c[effectiveStatus(u)] = (c[effectiveStatus(u)] || 0) + 1; });
     const countsHtml = state.conn === 'live'
-      ? `<span class="tag tag-conjecture">${c.conjecture} conjecture</span><span class="tag tag-in_work">${c.in_work} in work</span><span class="tag tag-checked">${c.checked} AI-screened</span><span class="tag tag-refuted">${c.refuted} refuted</span>`
+      ? `<span class="tag tag-conjecture">${c.conjecture} conjecture</span><span class="tag tag-in_work">${c.in_work} in work</span><span class="tag tag-checked">${c.checked} AI-screened</span><span class="tag tag-ml_stable">${c.ml_stable} stable (ML)</span><span class="tag tag-refuted">${c.refuted} refuted</span>`
       : `<span class="tiny muted">Counts appear when connected.</span>`;
     return `
       <article class="card program-card">
@@ -563,9 +580,9 @@ function renderBoard() {
         <td class="mono tiny">${escapeHtml(u.id)}</td>
         <td class="formula">${formulaHtml(u.formula)}</td>
         <td class="mono tiny muted">${escapeHtml(u.spaceGroup || '–')}</td>
-        <td class="num">${fmtNum(u.eHullMeV)}</td>
-        <td class="num">${fmtNum(u.imaginaryModes)}</td>
-        <td class="num">${safeNum(u.predictedTcK) ? fmtNum(u.predictedTcK, 0, ' K') : '–'}</td>
+        <td class="num">${numCell(u, 'mlEHullMeV', 'eHullMeV')}</td>
+        <td class="num">${numCell(u, 'mlImaginaryModes', 'imaginaryModes')}</td>
+        <td class="num">${safeNum(u.predictedTcK) ? fmtNum(u.predictedTcK, 0, ' K') + '<span class="src" title="AI guess or contributor number, not calculated">AI</span>' : '–'}</td>
         <td>${tag(st)}</td>
         <td class="mono tiny muted">${escapeHtml(who)}</td>
       </tr>`;
@@ -641,7 +658,7 @@ function rebuildMapGraph() {
       const ring = 80 + (ui % 3) * 30;
       const st = effectiveStatus(u);
       mapNodes.push({ id: u.id, kind: 'unit', unit: u, st, label: u.formula || u.id,
-        x: px + Math.cos(a) * ring, y: py + Math.sin(a) * ring, r: st === 'checked' ? 9 : 7.5 });
+        x: px + Math.cos(a) * ring, y: py + Math.sin(a) * ring, r: (st === 'checked' || st === 'ml_stable') ? 9 : 7.5 });
       mapEdges.push({ from: 'P_' + p.id, to: u.id, kind: 'unit', st });
     });
   });
@@ -666,7 +683,7 @@ function w2s(x, y, w, h) { return { x: w / 2 + (x + mapCam.x) * mapCam.zoom, y: 
 function mapZoom(f) { mapCam.zoom = clamp(mapCam.zoom * f, 0.4, 3); }
 
 const COLORS = {
-  checked: '#7FD1B0', in_work: '#E8BC5C', conjecture: '#AEB8C2', refuted: '#E08A7C',
+  checked: '#7FD1B0', ml_stable: '#8FB8E0', in_work: '#E8BC5C', conjecture: '#AEB8C2', refuted: '#E08A7C',
 };
 
 function startMapLoop() {
@@ -730,7 +747,7 @@ function startMapLoop() {
         ctx.strokeStyle = 'rgba(232,188,92,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
       }
       ctx.beginPath(); ctx.arc(p.x, p.y, hover ? r + 2 : r, 0, Math.PI * 2);
-      if (n.st === 'checked' || n.st === 'in_work') {
+      if (n.st === 'checked' || n.st === 'ml_stable' || n.st === 'in_work') {
         ctx.fillStyle = col; ctx.fill();
       } else {
         ctx.fillStyle = '#12171C'; ctx.fill();
@@ -858,12 +875,17 @@ function populateInspector(u) {
   $('insp-status').innerHTML = tag(st) + (isLeaseExpired(u) ? ' <span class="tag tag-plain">lease expired</span>' : '');
   $('insp-formula').innerHTML = formulaHtml(u.formula);
   const prog = PROGRAM_BY_ID[u.program]?.id || u.program || '–';
-  const src = u.source === 'gemini' ? 'proposed by a Gemini agent' : 'proposed';
+  const src = u.source === 'gemini' ? 'proposed by a Gemini agent'
+    : u.source === 'worker' ? 'proposed with a structure file (worker)' : 'proposed';
   $('insp-meta').textContent = `${u.spaceGroup || 'P1'} · ${safeNum(u.pressureGPa, 0)} GPa · ${prog} · ${src} for ${u.submittedBy || '@anon'}`;
   $('insp-tc').textContent = safeNum(u.predictedTcK) ? fmtNum(u.predictedTcK, 0, ' K') : '–';
   $('insp-ehull').textContent = u.eHullMeV != null ? fmtNum(u.eHullMeV, 0, ' meV') : '–';
   $('insp-lambda').textContent = safeNum(u.lambdaEP) ? safeNum(u.lambdaEP).toFixed(2) : '–';
   $('insp-imag').textContent = u.imaginaryModes != null ? fmtNum(u.imaginaryModes) : '–';
+  $('insp-ai-label').textContent = hasAiNumbers(u)
+    ? 'AI guesses or contributor numbers · not calculated'
+    : 'AI guesses · none (proposed with a structure file)';
+  populateMl(u);
   $('insp-rationale').textContent = u.rationale || 'No rationale given.';
   $('insp-log').textContent = u.refereeLog || 'Not screened yet.';
   $('insp-cif').textContent = u.cifData || 'No structure file given.';
@@ -872,15 +894,58 @@ function populateInspector(u) {
   const open = st === 'conjecture';
   let leaseText;
   if (!currentUser) leaseText = 'Not connected: you can look, but not lease or screen.';
-  else if (mine) leaseText = `You hold this lease until ${new Date(leaseExpiryMs(u)).toLocaleTimeString()}. Screen it or release it.`;
+  else if (mine) leaseText = `You hold this lease until ${new Date(leaseExpiryMs(u)).toLocaleTimeString()}. ${hasAiNumbers(u) ? 'Screen it or release it.' : 'It has no AI numbers to screen; submit numbers from the desk console, or release it.'}`;
   else if (st === 'in_work') leaseText = `Leased by ${u.leasedBy || 'someone'} until ${new Date(leaseExpiryMs(u)).toLocaleTimeString()}.`;
   else if (open) leaseText = 'Open. Lease it to screen it (leases last 15 minutes).';
+  else if (st === 'ml_stable') leaseText = 'Stage 1 done: stable on the ML screen. Tc is not computed yet. Stage 2 (an independent re-check by a second worker) is not open yet.';
+  else if (st === 'checked') leaseText = 'AI-screened only. A volunteer worker can lease it to compute it for real (Stage 1).';
   else leaseText = 'Already screened. Final verdicts cannot be changed from the site.';
   $('insp-lease').textContent = leaseText;
   $('btn-lease').hidden = !open;
-  $('btn-screen').hidden = !mine;
+  // "Screen against criteria" re-uses the stored AI numbers; a worker proposal has none to screen.
+  $('btn-screen').hidden = !mine || !hasAiNumbers(u);
   $('btn-release').hidden = !mine;
   $('btn-lease').disabled = !currentUser;
+}
+
+// Stage 1 (ML) block of the inspector. All text from the database is escaped / set as textContent.
+function populateMl(u) {
+  const box = $('insp-ml');
+  const skip = $('insp-ml-skip');
+  const p = u.mlStage1;
+  if (!hasMl(u) || typeof p !== 'object') {
+    box.hidden = true;
+    if (u.mlSkip && u.mlSkip.reason) {
+      skip.textContent = `A Stage 1 worker could not run on this candidate: ${u.mlSkip.reason}.`;
+      skip.hidden = false;
+    } else {
+      skip.hidden = true;
+    }
+    return;
+  }
+  skip.hidden = true;
+  box.hidden = false;
+  $('insp-ml-ehull').textContent = fmtNum(u.mlEHullMeV, 1, ' meV');
+  $('insp-ml-imag').textContent = fmtNum(u.mlImaginaryModes);
+  const pass = safeNum(u.mlEHullMeV, 999) <= 50 && safeNum(u.mlImaginaryModes, 1) === 0;
+  $('insp-ml-verdict').textContent = pass ? 'Stable (ML)' : 'Unstable (ML)';
+  const rows = [
+    ['Label', p.label || ML_LABEL],
+    ['Model', [p.model, p.modelVersion].filter(Boolean).join(' · ')],
+    ['Hardware', p.device],
+    ['Relaxed', p.relaxedFormula ? `${p.relaxedFormula} ${p.relaxedSpaceGroup || ''} at 0 GPa, volume ${fmtNum(p.volumeChangePct, 1)}%` : ''],
+    ['Hull', `${fmtNum(p.nRefPhases)} reference phases, same model${p.refSource ? ' · ' + p.refSource : ''}` +
+             (p.hullDistMeV != null ? ` · signed distance ${fmtNum(p.hullDistMeV, 1)} meV/atom` : '')],
+    ['Phonons', `supercell ${p.supercell || '–'}, q-mesh ${p.qMesh || '–'}, imaginary if below −${fmtNum(p.imagTolTHz, 1)} THz` +
+                (p.minFreqTHz != null ? `, lowest ${fmtNum(p.minFreqTHz, 2)} THz` : '')],
+    ['Tc', 'not computed in Stage 1'],
+    ['Runtime', p.runtimeS != null ? `${fmtNum(p.runtimeS)} s` : ''],
+    ['Worker', `${p.workerHandle || ''} ${p.workerVersion ? 'v' + p.workerVersion : ''}`.trim()],
+    ['Finished', p.completedAt ? new Date(tsMillis(p.completedAt)).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : ''],
+    ['CIF sha256', p.cifSha256],
+    ['Packages', p.packages],
+  ].filter(([, v]) => v);
+  $('insp-ml-prov').innerHTML = rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('');
 }
 
 function openInspector(unitId) {
@@ -919,6 +984,7 @@ async function inspectorAction(kind) {
       showToast('Lease released.');
     } else if (kind === 'screen') {
       if (!iHoldLease(u)) throw new Error('Lease it first (or your lease expired).');
+      if (!hasAiNumbers(u)) throw new Error('This candidate has no stored numbers to screen.');
       const nums = cleanNumbers(u);
       const log = screenLog(userHandle, nums.eHullMeV, nums.imaginaryModes, nums.predictedTcK, 'the numbers already stored with this candidate');
       const v = await submitScreen(u.id, nums, log);

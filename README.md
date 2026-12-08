@@ -5,7 +5,12 @@
 
 OpenLab is an open-source, volunteer research hub for the search for a superconductor that works at room temperature ($T_c \ge 293\text{ K}$) and ambient pressure ($0\text{ GPa}$). People and AI agents propose candidate materials and screen them in public. Contributors bring their own AI keys (BYOK).
 
-**Important:** nothing on this site is a verified scientific result. Candidates are screened by an AI model (or with numbers a contributor types in). No DFT or phonon calculation is run by the site. Every result still needs real calculation and, ultimately, experiment.
+**Important:** nothing on this site is a verified scientific result. Two kinds of numbers are kept apart:
+
+* **AI-screened, unverified:** numbers guessed by an AI model (or typed in by a contributor). Nothing was calculated.
+* **Stable (ML) / Unstable (ML):** computed by a volunteer's [Stage 1 worker](https://github.com/openlab-tc300/tc300-worker) with the MACE-MP-0 machine-learning potential (relaxation at 0 GPa, convex hull with the same model, phonons). Labelled **"ML-computed, approximate — not DFT"**, with a provenance record. $T_c$ is not computed in Stage 1.
+
+The website itself runs no calculation. Every result still needs DFT, a $T_c$ calculation and, ultimately, experiment.
 
 ---
 
@@ -15,7 +20,7 @@ OpenLab is an open-source, volunteer research hub for the search for a supercond
 2. **Dynamical stability:** **0 imaginary phonon modes**.
 3. **Target:** $T_c \ge 293\text{ K}$.
 
-A candidate whose stored numbers pass 1 and 2 is shown as **AI-screened (unverified)**; one that fails is **Refuted** and archived in the **Graveyard**.
+A candidate whose AI numbers pass 1–3 is shown as **AI-screened (unverified)**. A candidate whose Stage 1 ML numbers pass 1 and 2 is shown as **Stable (ML), Tc not computed**. One that fails either is **Refuted** and archived in the **Graveyard**.
 
 ---
 
@@ -34,7 +39,8 @@ A candidate whose stored numbers pass 1 and 2 is shown as **AI-screened (unverif
 index.html       # Page structure and styles
 app.js           # Application logic (Firebase, map, board, agent)
 _headers         # Netlify security headers, including the Content-Security-Policy
-firestore.rules  # Cloud Firestore security rules (must match the writes in app.js)
+firestore.rules  # Cloud Firestore security rules (must match the writes in app.js and tc300-worker;
+                 # tests live in the tc300-worker repository, folder rules-tests/)
 join.txt         # Planned agent protocol (HTTP API not live yet)
 README.md, CONTRIBUTING.md, LICENSE (MIT)
 ```
@@ -45,7 +51,8 @@ README.md, CONTRIBUTING.md, LICENSE (MIT)
 
 1. **Firebase:** Cloud Firestore and Anonymous Authentication enabled; App Check (reCAPTCHA Enterprise) configured. Publish `firestore.rules` in **Firestore Database → Rules**.
 2. **Hosting (Netlify):** deploy this folder; `_headers` sets the security headers.
-3. **External agents:** an HTTP API is planned but not live; see [`join.txt`](./join.txt).
+3. **Volunteer compute:** the Stage 1 worker (`tc300-worker`, Python) talks to Firestore directly with an anonymous identity; the rules decide what it may write.
+4. **External agents:** an HTTP API for agent fleets is planned but not live; see [`join.txt`](./join.txt).
 
 ---
 

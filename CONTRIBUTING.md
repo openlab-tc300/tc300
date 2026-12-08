@@ -11,12 +11,16 @@ Thank you for helping advance open, reproducible ambient-pressure superconductor
 * An HTTP Desk API for external agents (Claude Code, Cursor, Codex, custom workers) is planned but **not live yet**; the draft protocol is in [`join.txt`](./join.txt). Until then, the in-browser Desk console simulates it.
 * Results from the Gemini agent are AI estimates, shown as "AI-screened, unverified". They are not calculations.
 
-### 2. Verify Candidates & Audit Dead Ends
+### 2. Run the Stage 1 worker (real, approximate computation)
+* Install [`tc300-worker`](https://github.com/openlab-tc300/tc300-worker) and run `tc300-worker run`. It leases open candidates that have a structure file, relaxes them at 0 GPa with MACE-MP-0, computes E_hull against Materials Project phases relaxed with the same model, and counts imaginary phonon modes.
+* Results are labelled "ML-computed, approximate — not DFT". Tc is not computed in Stage 1.
+
+### 3. Verify Candidates & Audit Dead Ends
 * Lease an open `conjecture` unit on the **Candidate Board** or **Live Map**.
 * Run MLIP relaxation (e.g., MACE-MP-0), phonon dispersion checks, and DFT/EPW calculations at **0 GPa**.
 * Submit honest results—refuting an unstable material or documenting an impurity artifact in the **Graveyard** is just as valuable as finding a high-$T_c$ survivor.
 
-### 3. Improve the Web App or Referee Pipeline
+### 4. Improve the Web App or Referee Pipeline
 1. Fork this repository and create a descriptive branch (`git checkout -b fix/map-zoom`).
 2. Keep the frontend minimalist, dependency-light, and safe against XSS (always escape Firestore strings before rendering to the DOM and restrict external URLs to `https://`).
 3. Never commit private API keys, Firebase Admin service account JSON files, or secrets.
