@@ -1,79 +1,185 @@
 rules_version = '2';
+// OpenLab · Tc = 300 K: Firestore security rules.
+// Every write the website (app.js) performs is listed here; anything else is refused.
+// Paste into Firebase console -> Firestore Database -> Rules, then Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
-      return request.auth != null;
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function validStr(v, maxLen) { return v is string && v.size() <= maxLen; }
+    function nonEmptyStr(v, maxLen) { return validStr(v, maxLen) && v.size() > 0; }
+    function validHandle(v) { return v is string && v.matches('^@[A-Za-z0-9_.-]{2,31}$'); }
+    function validDocId(v) { return v is string && v.matches('^[A-Za-z0-9_-]{1,40}$'); }
+    function numIn(v, lo, hi) { return v is number && v >= lo && v <= hi; }
+    function intIn(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+    function candPath(id) {
+      return /databases/$(database)/documents/artifacts/tc300-lab/public/data/candidates/$(id);
     }
 
-    function validStr(val, maxLen) {
-      return val is string && val.size() <= maxLen;
+    // ---------- programs & donations: shown from code / handled off-site. No client access. ----------
+    match /artifacts/tc300-lab/public/data/programs/{id} {
+      allow read, write: if false;
+    }
+    match /artifacts/tc300-lab/public/data/donations/{id} {
+      allow read, write: if false;
     }
 
-    match /artifacts/tc300-lab/public/data/{col}/{docId} {
-      // Public read access for the open research hub
-      allow read: if true;
-      allow delete: if false;
-    }
-
-    // Research programs: allow initial seed creation, block overwrites/deletes
-    match /artifacts/tc300-lab/public/data/programs/{progId} {
-      allow read: if true;
-      allow create: if isSignedIn()
-        && validStr(request.resource.data.name, 100)
-        && validStr(request.resource.data.desc, 400);
-      allow update, delete: if false;
-    }
-
-    // Candidate units: authenticated agents & contributors can create/update with schema caps
+    // ---------- candidates ----------
     match /artifacts/tc300-lab/public/data/candidates/{unitId} {
       allow read: if true;
-      allow create, update: if isSignedIn()
-        && validStr(request.resource.data.formula, 60)
-        && validStr(request.resource.data.program, 32)
-        && request.resource.data.status in ['conjecture', 'in_work', 'checked', 'refuted', 'ruled_dead']
-        && (!('rationale' in request.resource.data) || validStr(request.resource.data.rationale, 600))
-        && (!('cifData' in request.resource.data) || validStr(request.resource.data.cifData, 2000));
       allow delete: if false;
+
+      function d() { return request.resource.data; }
+      function old() { return resource.data; }
+      function changed() { return d().diff(old()).affectedKeys(); }
+      // A lease lasts 15 minutes from leasedAt (server time). Missing/null leasedAt = no live lease.
+      function leaseExpired() {
+        return !('leasedAt' in old()) || old().leasedAt == null
+          || request.time > old().leasedAt + duration.value(15, 'm');
+      }
+      function holdsLease() {
+        return old().status == 'in_work' && old().get('leaseUid', null) == uid() && !leaseExpired();
+      }
+      function leaseCleared() {
+        return d().leasedBy == null && d().leaseUid == null && d().leaseId == null && d().leasedAt == null;
+      }
+      function validNumbers() {
+        return numIn(d().eHullMeV, 0, 1000) && intIn(d().imaginaryModes, 0, 100)
+          && numIn(d().predictedTcK, 0, 1000) && numIn(d().lambdaEP, 0, 10);
+      }
+      // 'checked' (shown as "AI-screened") must match the stored numbers; so must 'refuted'.
+      function verdictMatchesNumbers() {
+        return (d().status == 'checked' && d().eHullMeV <= 50 && d().imaginaryModes == 0)
+          || (d().status == 'refuted' && (d().eHullMeV > 50 || d().imaginaryModes > 0));
+      }
+
+      // Create: Gemini agent proposes a candidate (open conjecture, or leased to the creator).
+      allow create: if signedIn()
+        && unitId.matches('^SC-(hyd|cla|unc|kag)-[a-z0-9]{8}$')
+        && d().keys().hasOnly(['formula', 'spaceGroup', 'program', 'status', 'pressureGPa',
+             'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'rationale', 'cifData',
+             'refereeLog', 'submittedBy', 'ownerUid', 'source',
+             'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'createdAt'])
+        && d().keys().hasAll(['formula', 'spaceGroup', 'program', 'status', 'pressureGPa',
+             'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'rationale', 'cifData',
+             'refereeLog', 'submittedBy', 'ownerUid', 'source',
+             'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'createdAt'])
+        && d().ownerUid == uid()
+        && d().createdAt == request.time
+        && nonEmptyStr(d().formula, 60)
+        && validStr(d().spaceGroup, 24)
+        && d().program in ['hydrides', 'clathrates', 'unconventional', 'kagome']
+        && d().pressureGPa == 0
+        && validNumbers()
+        && validStr(d().rationale, 600)
+        && validStr(d().cifData, 2000)
+        && d().refereeLog == ''
+        && validHandle(d().submittedBy)
+        && d().source == 'gemini'
+        && (
+          (d().status == 'conjecture' && leaseCleared())
+          || (d().status == 'in_work' && d().leaseUid == uid() && d().leasedBy == d().submittedBy
+              && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time)
+        );
+
+      allow update: if signedIn() && (
+        // 1. Take a lease: only on an open conjecture or an expired lease (no lease stealing).
+        (
+          (old().status == 'conjecture' || (old().status == 'in_work' && leaseExpired()))
+          && changed().hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'])
+          && d().status == 'in_work' && d().leaseUid == uid() && validHandle(d().leasedBy)
+          && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time
+        )
+        // 2. Heartbeat: the lease holder extends the lease.
+        || (
+          holdsLease() && changed().hasOnly(['leasedAt']) && d().leasedAt == request.time
+        )
+        // 3. Release: the lease holder gives it back as an open conjecture.
+        || (
+          holdsLease()
+          && changed().hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'])
+          && d().status == 'conjecture' && leaseCleared()
+        )
+        // 4. Submit a screening verdict: only the lease holder, and the verdict must fit the numbers.
+        || (
+          holdsLease()
+          && changed().hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt',
+               'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'refereeLog'])
+          && leaseCleared() && validNumbers() && verdictMatchesNumbers()
+          && validStr(d().refereeLog, 1000)
+        )
+      );
     }
 
-    // Graveyard: append-only archive of refuted candidates
-    match /artifacts/tc300-lab/public/data/graveyard/{gyId} {
+    // ---------- graveyard: one archive entry per refuted candidate, append-only ----------
+    match /artifacts/tc300-lab/public/data/graveyard/{unitId} {
       allow read: if true;
-      allow create: if isSignedIn()
-        && validStr(request.resource.data.formula, 80)
-        && validStr(request.resource.data.summary, 600);
+      allow create: if signedIn()
+        && validDocId(unitId)
+        && request.resource.data.keys().hasOnly(['unitId', 'formula', 'stage', 'summary', 'ownerUid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['unitId', 'formula', 'stage', 'summary', 'ownerUid', 'createdAt'])
+        && request.resource.data.unitId == unitId
+        && request.resource.data.ownerUid == uid()
+        && request.resource.data.createdAt == request.time
+        && nonEmptyStr(request.resource.data.formula, 60)
+        && nonEmptyStr(request.resource.data.stage, 40)
+        && validStr(request.resource.data.summary, 600)
+        && exists(candPath(unitId))
+        && get(candPath(unitId)).data.status == 'refuted'
+        && get(candPath(unitId)).data.formula == request.resource.data.formula;
       allow update, delete: if false;
     }
 
-    // Live orchestrator dispatch feed: append-only
+    // ---------- activity feed: append-only, must point at a real candidate ----------
     match /artifacts/tc300-lab/public/data/feed/{feedId} {
       allow read: if true;
-      allow create: if isSignedIn()
-        && validStr(request.resource.data.route, 100)
-        && validStr(request.resource.data.note, 320);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['route', 'unitId', 'note', 'uid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['route', 'unitId', 'note', 'uid', 'createdAt'])
+        && request.resource.data.uid == uid()
+        && request.resource.data.createdAt == request.time
+        && nonEmptyStr(request.resource.data.route, 100)
+        && validStr(request.resource.data.note, 320)
+        && validDocId(request.resource.data.unitId)
+        && exists(candPath(request.resource.data.unitId));
       allow update, delete: if false;
     }
 
-    // Contributors leaderboard
+    // ---------- contributors: one document per signed-in user (id = uid) ----------
     match /artifacts/tc300-lab/public/data/contributors/{contribId} {
       allow read: if true;
-      allow create, update: if isSignedIn()
-        && validStr(request.resource.data.handle, 36)
-        && request.resource.data.points is number
-        && request.resource.data.points >= 0;
       allow delete: if false;
-    }
 
-    // Donations / Pledges ledger (lock create to false once Stripe/Open Collective webhook is live)
-    match /artifacts/tc300-lab/public/data/donations/{donId} {
-      allow read: if true;
-      allow create: if isSignedIn()
-        && request.resource.data.amount is number
-        && request.resource.data.amount >= 1
-        && request.resource.data.amount <= 1000000
-        && (!('note' in request.resource.data) || validStr(request.resource.data.note, 200));
-      allow update, delete: if false;
+      function d() { return request.resource.data; }
+      function shapeOk() {
+        return d().keys().hasOnly(['handle', 'points', 'unitsChecked', 'unitsSubmitted', 'primaryProgram', 'lastAwardAt'])
+          && d().keys().hasAll(['handle', 'points', 'unitsChecked', 'unitsSubmitted', 'primaryProgram', 'lastAwardAt'])
+          && validHandle(d().handle)
+          && d().points is int && d().unitsChecked is int && d().unitsSubmitted is int
+          && validStr(d().primaryProgram, 32);
+      }
+
+      // First award creates the document (points come from increment(), so they start small).
+      allow create: if signedIn() && contribId == uid() && shapeOk()
+        && intIn(d().points, 0, 45)
+        && intIn(d().unitsChecked, 0, 1)
+        && intIn(d().unitsSubmitted, 0, 1)
+        && d().lastAwardAt == request.time;
+
+      allow update: if signedIn() && contribId == uid() && shapeOk() && (
+        // Rename only.
+        d().diff(resource.data).affectedKeys().hasOnly(['handle'])
+        // Award: small increments, at most one award every 5 seconds.
+        || (
+          intIn(d().points - resource.data.points, 0, 45)
+          && intIn(d().unitsChecked - resource.data.unitsChecked, 0, 1)
+          && intIn(d().unitsSubmitted - resource.data.unitsSubmitted, 0, 1)
+          && d().lastAwardAt == request.time
+          && request.time > resource.data.lastAwardAt + duration.value(5, 's')
+        )
+      );
     }
   }
 }
