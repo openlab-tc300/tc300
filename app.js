@@ -15,7 +15,10 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gst
 // =========================================================================
 const APP_ID = "tc300-lab";
 const PIX_KEY = ""; // Optional: paste a Pix key to show the Brazil donation box. Empty = hidden.
-const APPCHECK_SITE_KEY = "6LcbOEIuAAAAAMvWr5M4JzvLuOE3KJFiJplRUS4h"; // Fraud Defense (reCAPTCHA Enterprise) SITE key (public). Empty = App Check off.
+// Fraud Defense (reCAPTCHA Enterprise) SITE key (public). Empty = App Check off.
+// Off since 2026-12-08: Enterprise needs billing on the project (Spark plan has none).
+// To turn on again after enabling billing: "6LcbOEIuAAAAAMvWr5M4JzvLuOE3KJFiJplRUS4h"
+const APPCHECK_SITE_KEY = "";
 const GEMINI_MODEL = "gemini-3-flash-preview";
 const firebaseConfig = {
   apiKey: "AIzaSyB-2l_fX1iWxIekv2C9nyXvjyjJkL7hGQY",
@@ -194,6 +197,7 @@ async function initFirebase() {
     // App Check: proves requests come from this website, not a script.
     // Must start before Auth/Firestore are used.
     if (APPCHECK_SITE_KEY) {
+      document.getElementById('recaptcha-legal')?.removeAttribute('hidden');
       try {
         initializeAppCheck(app, {
           provider: new ReCaptchaEnterpriseProvider(APPCHECK_SITE_KEY),
