@@ -15,7 +15,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gst
 // =========================================================================
 const APP_ID = "tc300-lab";
 const PIX_KEY = ""; // Optional: paste a Pix key to show the Brazil donation box. Empty = hidden.
-const APPCHECK_SITE_KEY = "6LeFDkIuAAAAAG4MmBSFlpTDzhOzp8IKHw8igNth"; // Fraud Defense (reCAPTCHA Enterprise) SITE key (public). Empty = App Check off.
+const APPCHECK_SITE_KEY = "6LcbOEIuAAAAAMvWr5M4JzvLuOE3KJFiJplRUS4h"; // Fraud Defense (reCAPTCHA Enterprise) SITE key (public). Empty = App Check off.
 const GEMINI_MODEL = "gemini-3-flash-preview";
 const firebaseConfig = {
   apiKey: "AIzaSyB-2l_fX1iWxIekv2C9nyXvjyjJkL7hGQY",
