@@ -1,0 +1,561 @@
+rules_version = '2';
+// OpenLab · Tc = 300 K: Firestore security rules.
+// Every write the website (app.js) and the volunteer worker (tc300-worker: Stage 1 ML screen and
+// Stage 2 independent ML re-check) performs is listed here; anything else is refused.
+// Tests: tc300-worker/rules-tests (site + worker) and tc300-api/tests/rules-api.test.mjs (agent API collections).
+// COMBINED VERSION = tc300-worker/proposed-rules (Stage 2 + ml_metastable + hullConfidence + calibrated
+// probabilities mlPStable / mlPMetastable, ml_uncertain, soft modes) + Phase 2 agent API.
+// Not live. Deploy with: firebase deploy --only firestore:rules (see tc300-api/DEPLOY.md).
+// Agents never write here directly: the API (Cloud Functions, Admin SDK) bypasses these rules, so every
+// collection it owns is closed to clients below. Candidates created by agents (source 'agent') can only
+// come from the API, because the client create rule allows only source 'gemini' or 'worker'.
+// Paste into Firebase console -> Firestore Database -> Rules, then Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function validStr(v, maxLen) { return v is string && v.size() <= maxLen; }
+    function nonEmptyStr(v, maxLen) { return validStr(v, maxLen) && v.size() > 0; }
+    function validHandle(v) {   // official-sounding names are reserved, so nobody can pose as the maintainers
+      return v is string && v.matches('^@[A-Za-z0-9_.-]{2,31}$')
+        && !v.lower().matches('.*(openlab|tc300|admin|maintainer|moderator|official).*');
+    }
+    function validDocId(v) { return v is string && v.matches('^[A-Za-z0-9_-]{1,40}$'); }
+    function numIn(v, lo, hi) { return v is number && v >= lo && v <= hi; }
+    function intIn(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+    function candPath(id) {
+      return /databases/$(database)/documents/artifacts/tc300-lab/public/data/candidates/$(id);
+    }
+    // Emergency control (scripts/admin.mjs freeze | ban | ...): control/site = {open: bool, banned: [uid], throttleOff: bool}.
+    // No document = open, nobody banned, throttle on.
+    function pub(coll, id) { return /databases/$(database)/documents/artifacts/tc300-lab/public/data/$(coll)/$(id); }
+    function control() { return exists(pub('control', 'site')) ? get(pub('control', 'site')).data : {}; }
+    function mayWrite() {
+      let c = control();
+      return signedIn() && c.get('open', true) == true && !(uid() in c.get('banned', []));
+    }
+    // Pace: creating a document needs a fresh entry in throttle/{uid}_{kind} in the same commit, naming that document.
+    function paced(kind, ref) {
+      return control().get('throttleOff', false) == true
+        || (getAfter(pub('throttle', uid() + '_' + kind)).data.at == request.time
+            && getAfter(pub('throttle', uid() + '_' + kind)).data.ref == ref);
+    }
+    function smallList() { return request.query.limit != null && request.query.limit <= 300; }   // no bulk reads on our bill
+
+    function sha256Hex(s) { return hashing.sha256(s).toHexString().lower(); }
+
+    match /artifacts/tc300-lab/public/data/control/{id} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+    match /artifacts/tc300-lab/public/data/throttle/{id} {
+      allow read, delete: if false;
+      function shape() {
+        return signedIn() && id in [uid() + '_c', uid() + '_f', uid() + '_j']
+          && request.resource.data.keys().hasOnly(['at', 'ref']) && request.resource.data.at == request.time
+          && validStr(request.resource.data.ref, 60);
+      }
+      allow create: if shape();
+      // candidates: one a minute; feed lines: one in 2 seconds; DFT jobs: one a second (a candidate needs about 8)
+      allow update: if shape()
+        && (control().get('throttleOff', false) == true
+            || request.time > resource.data.at + duration.value(id == uid() + '_c' ? 60 : id == uid() + '_f' ? 2 : 1, 's'));
+    }
+
+    // ---------- programs & donations: shown from code / handled off-site. No client access. ----------
+    match /artifacts/tc300-lab/public/data/programs/{id} {
+      allow read, write: if false;
+    }
+    match /artifacts/tc300-lab/public/data/donations/{id} {
+      allow read, write: if false;
+    }
+
+    // ---------- candidates ----------
+    match /artifacts/tc300-lab/public/data/candidates/{unitId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow delete: if false;
+
+      function d() { return request.resource.data; }
+      function old() { return resource.data; }
+      // A lease lasts 15 minutes from leasedAt (server time). Missing/null leasedAt = no live lease.
+      function leaseExpired() {
+        return !('leasedAt' in old()) || old().leasedAt == null
+          || request.time > old().leasedAt + duration.value(15, 'm');
+      }
+      function holdsLease() {
+        return old().status == 'in_work' && old().get('leaseUid', null) == uid() && !leaseExpired();
+      }
+      function leaseCleared() {
+        return d().leasedBy == null && d().leaseUid == null && d().leaseId == null && d().leasedAt == null;
+      }
+      function validNumbers() {
+        return numIn(d().eHullMeV, 0, 1000) && intIn(d().imaginaryModes, 0, 100)
+          && numIn(d().predictedTcK, 0, 1000) && numIn(d().lambdaEP, 0, 10);
+      }
+      // 'checked' (shown as "AI-screened") must match the stored numbers; so must 'refuted'.
+      function verdictMatchesNumbers() {
+        return (d().status == 'checked' && d().eHullMeV <= 50 && d().imaginaryModes == 0 && d().predictedTcK >= 293)
+          || (d().status == 'refuted' && (d().eHullMeV > 50 || d().imaginaryModes > 0 || d().predictedTcK < 293));
+      }
+
+      // AI-guess numbers say "passes" (used when a worker gives an AI-screened candidate back).
+      function aiNumbersPass() {
+        return validNumbers() && d().eHullMeV <= 50 && d().imaginaryModes == 0 && d().predictedTcK >= 293;
+      }
+      function noAiNumbers() {
+        return d().eHullMeV == null && d().imaginaryModes == null && d().predictedTcK == null && d().lambdaEP == null;
+      }
+      // A worker could not run Stage 1 on this candidate; says why, tied to the exact CIF.
+      function validSkip() {
+        let m = request.resource.data.mlSkip;
+        return m is map
+          && m.keys().hasOnly(['reason', 'cifSha256', 'workerUid', 'at'])
+          && m.keys().hasAll(['reason', 'cifSha256', 'workerUid', 'at'])
+          && nonEmptyStr(m.reason, 200)
+          && m.workerUid == uid()
+          && m.at == request.time
+          && m.cifSha256 == sha256Hex(old().cifData);
+      }
+      // Provenance of an ML Stage-1 result ("ML-computed, approximate — not DFT"). Every value is
+      // size-capped, so the whole map stays well under 2 KB.
+      function validStage1() {
+        let m = request.resource.data.mlStage1;
+        return m is map
+          && m.keys().hasOnly(['label', 'model', 'modelVersion', 'packages', 'device', 'workerVersion',
+               'workerUid', 'workerHandle', 'cifSha256', 'relaxedFormula', 'relaxedSpaceGroup',
+               'volumeChangePct', 'fmaxEvA', 'hullDistMeV', 'nRefPhases', 'refSource', 'supercell',
+               'qMesh', 'imagTolTHz', 'minFreqTHz', 'runtimeS', 'tc', 'completedAt', 'hullConfidence',
+               'pStable', 'pMetastable', 'calibration', 'softMode', 'eHullZpeMeV', 'eHull300KMeV'])
+          && m.keys().hasAll(['label', 'model', 'modelVersion', 'packages', 'device', 'workerUid',
+               'cifSha256', 'nRefPhases', 'supercell', 'qMesh', 'imagTolTHz', 'runtimeS', 'completedAt'])
+          && m.label == 'ML-computed, approximate — not DFT'
+          && nonEmptyStr(m.model, 80) && validStr(m.modelVersion, 80)
+          && validStr(m.packages, 300) && validStr(m.device, 60)
+          && validStr(m.get('workerVersion', ''), 20) && validStr(m.get('workerHandle', ''), 32)
+          && validStr(m.get('relaxedFormula', ''), 60) && validStr(m.get('relaxedSpaceGroup', ''), 24)
+          && validStr(m.get('refSource', ''), 120) && validStr(m.get('tc', ''), 40)
+          && validStr(m.get('hullConfidence', ''), 200)
+          && validStr(m.get('calibration', ''), 60) && validStr(m.get('softMode', ''), 120)
+          && m.get('pStable', 0) is number && m.get('pMetastable', 0) is number
+          && m.get('eHullZpeMeV', 0) is number && m.get('eHull300KMeV', 0) is number
+          && m.get('volumeChangePct', 0) is number && m.get('fmaxEvA', 0) is number
+          && m.get('hullDistMeV', 0) is number && m.get('minFreqTHz', 0) is number
+          && m.workerUid == uid()
+          && m.cifSha256 == sha256Hex(old().cifData)
+          && intIn(m.nRefPhases, 1, 200)
+          && nonEmptyStr(m.supercell, 40) && nonEmptyStr(m.qMesh, 40)
+          && numIn(m.imagTolTHz, 0, 1)
+          && intIn(m.runtimeS, 0, 1000000)
+          && m.completedAt == request.time;
+      }
+      // ML status must match the ML numbers. Tc is not part of Stage 1.
+      // 'ml_metastable' (calibrated 2026-12-12 on 17 synthesized controls): 50 < E_hull <= 150 meV/atom,
+      // no imaginary modes, and only for the 'other' family: no hydrogen, and not boron+carbon together.
+      function hasEl(sym) {   // capital letter = start of a symbol; not followed by a lower-case letter ('B' is not 'Ba')
+        return d().formula.matches('.*' + sym + '([^a-z].*)?');
+      }
+      function otherFamily() {
+        return !hasEl('H') && !(hasEl('B') && hasEl('C'));
+      }
+      function mlVerdictMatches() {
+        return (d().status == 'ml_stable' && d().mlEHullMeV <= 50 && d().mlImaginaryModes == 0)
+          || (d().status == 'ml_metastable' && d().mlEHullMeV > 50 && d().mlEHullMeV <= 150
+              && d().mlImaginaryModes == 0 && otherFamily())
+          || (d().status == 'refuted' && (d().mlImaginaryModes > 0 || d().mlEHullMeV > 150
+              || (d().mlEHullMeV > 50 && !otherFamily())));
+      }
+      // Calibrated verdict (worker with --rules-v2; tc300_worker/calibration.py). mlPStable = P(DFT E_hull <= 50),
+      // mlPMetastable = P(DFT E_hull <= the family's band: 'other' 150, hydrides and B+C none) >= mlPStable.
+      // The rules cannot evaluate the error model; they check that the status follows the stored
+      // probabilities, cap the ML E_hull (no 'ml_stable' above 150, no band status above 300), and keep the
+      // band away from B+C frameworks. Stage 2 recomputes the numbers with the Stage-1 model.
+      function mlVerdictMatchesV3() {
+        let ps = d().get('mlPStable', -1);
+        let pm = d().get('mlPMetastable', -1);
+        return numIn(ps, 0, 1) && numIn(pm, 0, 1) && pm >= ps
+          && ((d().status == 'ml_stable' && d().mlImaginaryModes == 0 && ps >= 0.5 && d().mlEHullMeV <= 150)
+            || (d().status == 'ml_metastable' && d().mlImaginaryModes == 0 && ps < 0.5 && pm >= 0.5
+                && d().mlEHullMeV <= 300 && !(hasEl('B') && hasEl('C')))
+            || (d().status == 'ml_uncertain' && d().mlImaginaryModes == 0 && ps < 0.5 && pm < 0.5 && pm >= 0.2
+                && d().mlEHullMeV <= 300)
+            || (d().status == 'refuted' && (d().mlImaginaryModes > 0 || pm < 0.2)));
+      }
+
+      // ---------- Stage 2: independent re-check of a Stage-1 pass by a DIFFERENT worker ----------
+      function hasStage1() { return old().get('mlStage1', null) != null; }
+      function stage1Passed() {
+        let p = old().get('mlPStable', -1);
+        return old().get('mlImaginaryModes', 1) == 0
+          && ((p == -1 && old().get('mlEHullMeV', 100000) <= 50) || (p != -1 && p >= 0.5));
+      }
+      // Open for Stage 2: Stage 1 passed, no Stage-2 result yet, and the caller did not do Stage 1.
+      function stage2Open() {
+        return hasStage1() && !('mlStage2' in old()) && stage1Passed()
+          && old().mlStage1.get('workerUid', '') != uid();
+      }
+      function validSkip2() {
+        let m = request.resource.data.mlStage2Skip;
+        return m is map
+          && m.keys().hasOnly(['reason', 'cifSha256', 'workerUid', 'at'])
+          && m.keys().hasAll(['reason', 'cifSha256', 'workerUid', 'at'])
+          && nonEmptyStr(m.reason, 200)
+          && m.workerUid == uid()
+          && m.at == request.time
+          && m.cifSha256 == sha256Hex(old().cifData);
+      }
+      // Stage-2 record. Its own numbers (second ML model) plus the MACE re-run of Stage 1 (anti-cheating):
+      // reproOk must say truthfully whether the re-run lands within 15 meV/atom and on the same number of
+      // imaginary modes as the stored Stage-1 numbers; the differences must be the real differences.
+      function validStage2() {
+        let m = request.resource.data.mlStage2;
+        let e1 = old().mlEHullMeV;
+        // every key is required (37): size() == 37 and each of the 37 keys below is read directly (a missing
+        // key is an error = denied), so no key can be missing or extra. (No hasAll(): it costs ~40 of
+        // Firestore's 1000 evaluated expressions per request.) Keys: label, model, modelVersion, packages,
+        // device, workerVersion, workerUid, workerHandle, cifSha256, eHullMeV, imaginaryModes, hullDistMeV,
+        // minFreqTHz, nRefPhases, refSource, hullConfidence, relaxedSpaceGroup, volumeChangePct, supercell, qMesh,
+        // imagTolTHz, phononDispA, perturbSeed, perturbAmpA, reproModel, reproEHullMeV, reproImaginaryModes,
+        // reproOk, deltaEHullMeV, deltaImaginaryModes, disputeReason, runtimeS, tc, completedAt, pStable,
+        // calibration, softMode.
+        return m is map && m.size() == 37
+          && numIn(m.pStable, 0, 1) && validStr(m.calibration, 60) && validStr(m.softMode, 120)
+          && m.label == 'ML-computed, approximate — not DFT'
+          && m.completedAt == request.time
+          && m.workerUid == uid() && m.workerUid != old().mlStage1.get('workerUid', '')
+          && m.cifSha256 == sha256Hex(old().cifData)
+          && nonEmptyStr(m.model, 80) && validStr(m.hullConfidence, 200)
+          // the free-text fields share one size budget (their separate caps 80+300+60+20+32+120+24+200+40 = 876):
+          // one concatenation instead of nine checks keeps the request inside Firestore's 1000-expression limit;
+          // a non-string value makes the concatenation fail, so the write is refused
+          && (m.modelVersion + m.packages + m.device + m.workerVersion + m.workerHandle + m.refSource
+              + m.relaxedSpaceGroup + m.disputeReason + m.tc).size() <= 876
+          && m.hullDistMeV is number && m.minFreqTHz is number && m.volumeChangePct is number
+          && m.phononDispA is number && m.perturbAmpA is number && m.perturbSeed is int
+          && intIn(m.nRefPhases, 1, 200) && intIn(m.runtimeS, 0, 1000000)
+          && nonEmptyStr(m.supercell, 40) && nonEmptyStr(m.qMesh, 40)
+          && numIn(m.imagTolTHz, 0, 1)
+          && nonEmptyStr(m.reproModel, 80)
+          && math.abs(m.deltaEHullMeV - (m.eHullMeV - e1)) <= 0.051
+          && m.deltaImaginaryModes == m.imaginaryModes - old().mlImaginaryModes
+          && ((m.reproEHullMeV == null && m.reproImaginaryModes == null && m.reproOk == false)
+              || (numIn(m.reproEHullMeV, 0, 10000) && intIn(m.reproImaginaryModes, 0, 1000)
+                  && m.reproOk == (math.abs(m.reproEHullMeV - e1) <= 15
+                                   && m.reproImaginaryModes == old().mlImaginaryModes)));
+      }
+      // Stage-2 status must match: verified only if the second model passes (its own calibrated
+      // P(stable) >= 0.5, no imaginary modes, ML E_hull <= 150) and the Stage-1 numbers were reproduced;
+      // anything else is 'disputed'. Stage-1 fields stay as they are.
+      // (Checked before validStage2(), and type-checked here, so a mismatch is refused cheaply.)
+      function stage2VerdictMatches() {
+        let m = request.resource.data.mlStage2;
+        let p2 = m.get('pStable', -1);
+        let pass2 = m.get('eHullMeV', 100000) is number && m.get('imaginaryModes', 1) is int && p2 is number
+          && p2 >= 0.5 && m.get('eHullMeV', 100000) <= 150 && m.get('imaginaryModes', 1) == 0;
+        let ok = m.get('reproOk', false) == true;
+        return (d().status == 'ml_verified' && pass2 && ok)
+          || (d().status == 'disputed' && (!pass2 || !ok) && m.get('reproOk', null) is bool
+              && numIn(m.get('eHullMeV', -1), 0, 10000) && intIn(m.get('imaginaryModes', -1), 0, 1000));
+      }
+
+      // Create: a Gemini agent (AI-guessed numbers) or a worker (structure file, no guessed numbers)
+      // proposes a candidate: an open conjecture, or leased to the creator.
+      allow create: if mayWrite() && paced('c', unitId)
+        && unitId.matches('^SC-(hyd|cla|unc|kag)-[a-z0-9]{8}$')
+        && d().keys().hasOnly(['formula', 'spaceGroup', 'program', 'status', 'pressureGPa',
+             'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'rationale', 'cifData',
+             'refereeLog', 'submittedBy', 'ownerUid', 'source',
+             'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'createdAt'])
+        && d().keys().hasAll(['formula', 'spaceGroup', 'program', 'status', 'pressureGPa',
+             'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'rationale', 'cifData',
+             'refereeLog', 'submittedBy', 'ownerUid', 'source',
+             'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'createdAt'])
+        && d().ownerUid == uid()
+        && d().createdAt == request.time
+        && nonEmptyStr(d().formula, 60)
+        && validStr(d().spaceGroup, 24)
+        && d().program in ['hydrides', 'clathrates', 'unconventional', 'kagome']
+        && d().pressureGPa == 0
+        && validStr(d().rationale, 1200)
+        && d().refereeLog == ''
+        && validHandle(d().submittedBy)
+        && (
+          // Browser Gemini agent: honest conjectures submit noAiNumbers() (nulls); legacy validNumbers() still tolerated.
+          (d().source == 'gemini' && (noAiNumbers() || validNumbers()) && validStr(d().cifData, 12000))
+          // Worker: a real structure file is required (up to 12 KB for doped supercells/heterostructures), no guessed numbers.
+          || (d().source == 'worker' && noAiNumbers()
+              && nonEmptyStr(d().cifData, 12000) && d().cifData.matches('(?s).*_cell_length_a.*'))
+        )
+        && (
+          (d().status == 'conjecture' && leaseCleared())
+          || (d().status == 'in_work' && d().leaseUid == uid() && d().leasedBy == d().submittedBy
+              && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time)
+        );
+
+      // Updates. The changed-key set (ch) and the lease check (held) are computed once (let), and each
+      // branch tests a cheap distinguishing condition first, to stay well inside Firestore's limit of
+      // 1000 evaluated expressions per request.
+      function updateOk() {
+        let ch = request.resource.data.diff(resource.data).affectedKeys();
+        let held = holdsLease();
+        return
+          // 1. Take a lease: only on an open conjecture, an AI-screened candidate (so a worker can
+          //    compute it for real) or an expired lease (no lease stealing). A new lease always has a
+          //    new leaseId, also when someone re-takes their own expired lease.
+          (
+            d().status == 'in_work' && ch.hasAny(['leaseId'])
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'])
+            && (old().status == 'conjecture' || old().status == 'checked'
+                || (old().status == 'in_work' && leaseExpired())
+                || (old().status == 'ml_stable' && stage2Open()))
+            // a candidate with a Stage-1 result can only be leased for Stage 2, never by its Stage-1 worker
+            && (!hasStage1() || stage2Open())
+            && d().leaseUid == uid() && validHandle(d().leasedBy)
+            && nonEmptyStr(d().leaseId, 40) && d().leasedAt == request.time
+          )
+          // 2. Heartbeat: the lease holder extends the lease.
+          || (
+            held && ch.hasOnly(['leasedAt']) && d().leasedAt == request.time
+          )
+          // 3. Release: the lease holder gives it back as an open conjecture (or, if its AI numbers
+          //    pass, as AI-screened again). A worker may add mlSkip saying why it could not run.
+          || (
+            held && (d().status == 'conjecture' || d().status == 'checked') && !hasStage1()
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'mlSkip'])
+            && leaseCleared()
+            && (d().status == 'conjecture' || aiNumbersPass())
+            && (!ch.hasAny(['mlSkip']) || validSkip())
+          )
+          // 4. Submit an AI screening verdict: only the lease holder; the verdict must fit the numbers.
+          || (
+            held && (d().status == 'checked' || d().status == 'refuted') && !ch.hasAny(['mlStage1'])
+            && !hasStage1()
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt',
+                 'eHullMeV', 'imaginaryModes', 'predictedTcK', 'lambdaEP', 'refereeLog'])
+            && leaseCleared() && validNumbers() && verdictMatchesNumbers()
+            && validStr(d().refereeLog, 1000)
+          )
+          // 5. Submit an ML Stage-1 result (worker): only the lease holder, only once, only the ml*
+          //    fields + status + lease fields + refereeLog. AI-guess fields cannot be touched here.
+          || (
+            held && ch.hasAny(['mlStage1']) && !('mlStage1' in old())
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt',
+                 'mlEHullMeV', 'mlImaginaryModes', 'mlStage1', 'refereeLog', 'mlPStable', 'mlPMetastable'])
+            && leaseCleared()
+            && numIn(d().mlEHullMeV, 0, 10000) && intIn(d().mlImaginaryModes, 0, 1000)
+            && (ch.hasAny(['mlPStable', 'mlPMetastable']) ? mlVerdictMatchesV3() : mlVerdictMatches())
+            && validStr(d().refereeLog, 2000)
+            && validStage1()
+          )
+          // 6. Stage-2 release: the Stage-2 lease holder gives a Stage-1 pass back as 'ml_stable'
+          //    (optionally with mlStage2Skip saying why the second model could not run).
+          || (
+            held && hasStage1() && d().status == 'ml_stable' && stage1Passed()
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'mlStage2Skip'])
+            && leaseCleared()
+            && (!ch.hasAny(['mlStage2Skip']) || validSkip2())
+          )
+          // 7. Submit a Stage-2 result: only the Stage-2 lease holder (never the Stage-1 worker), only once,
+          //    only mlStage2 + status + lease fields + refereeLog. Stage-1 and AI fields cannot be touched.
+          || (
+            held && ch.hasAny(['mlStage2']) && hasStage1() && !('mlStage2' in old()) && stage1Passed()
+            && ch.hasOnly(['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'mlStage2', 'refereeLog'])
+            && leaseCleared()
+            && validStr(d().refereeLog, 2000)
+            && request.resource.data.mlStage2 is map
+            && stage2VerdictMatches()
+            && validStage2()
+          );
+      }
+      // 8. Stage 3 (DFT energies, see dftJobs below): the result is written once, changes nothing else, and its verdict
+      //    must fit its number: at most 45 meV/atom supported, above 55 refuted, uncertain in between. The rules
+      //    cannot redo the hull; the jobs it names are public, so anyone can.
+      function agreedJob(id) { return get(pub('dftJobs', id)).data.status == 'agreed'; }
+      function validStage3() {
+        let m = request.resource.data.dftStage3;
+        return m is map
+          && m.keys().hasOnly(['label', 'status', 'eHullMeV', 'hullDistMeV', 'mlEHullMeV', 'breaksInto', 'nPhases', 'jobs',
+               'settings', 'cifSha256', 'workerUid', 'workerHandle', 'workerVersion', 'completedAt'])
+          && m.size() == 14
+          && m.label == 'DFT energy at the ML geometry (PBE), no DFT phonons'
+          && numIn(m.eHullMeV, 0, 10000) && m.hullDistMeV is number && numIn(m.mlEHullMeV, 0, 10000)
+          && nonEmptyStr(m.breaksInto, 200) && intIn(m.nPhases, 2, 20)
+          && m.jobs is list && m.jobs.size() == m.nPhases
+          && m.jobs.join('').matches('^[a-f0-9]+$') && m.jobs.join('').size() == 32 * m.nPhases
+          // the first jobs (the rules may look up only a few) must exist and be agreed by two volunteers
+          && agreedJob(m.jobs[0]) && agreedJob(m.jobs[1]) && (m.nPhases < 3 || agreedJob(m.jobs[2]))
+          && (m.nPhases < 4 || agreedJob(m.jobs[3]))
+          && nonEmptyStr(m.settings, 40) && validHandle(m.workerHandle) && validStr(m.workerVersion, 20)
+          && m.workerUid == uid() && m.completedAt == request.time
+          && m.cifSha256 == sha256Hex(old().cifData)
+          && ((m.status == 'dft_supported' && m.eHullMeV <= 45)
+            || (m.status == 'dft_uncertain' && m.eHullMeV > 45 && m.eHullMeV <= 55)
+            || (m.status == 'dft_refuted' && m.eHullMeV > 55));
+      }
+      allow update: if mayWrite()
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dftStage3'])
+            ? (!('dftStage3' in old()) && old().status in ['ml_verified', 'ml_uncertain']
+               && old().get('mlImaginaryModes', 1) == 0 && validStage3())
+            : updateOk());
+    }
+
+    // ---------- Stage 3 jobs: the DFT energy of one crystal phase, computed by two or three different volunteers ----------
+    match /artifacts/tc300-lab/public/data/dftJobs/{jobId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow delete: if false;
+
+      function d() { return request.resource.data; }
+      function old() { return resource.data; }
+      function cleared() {
+        return d().leasedBy == null && d().leaseUid == null && d().leaseId == null && d().leasedAt == null;
+      }
+      function expired() { return old().leasedAt == null || request.time > old().leasedAt + duration.value(15, 'm'); }
+      function notMine(r) { return r == null || r.uid != uid(); }
+      function validResult(r) {
+        return r is map && r.size() == 8
+          && r.keys().hasOnly(['ePerAtom', 'minutes', 'peakMB', 'qeVersion', 'kpoints', 'uid', 'handle', 'at'])
+          && numIn(r.ePerAtom, -1000000, 0) && numIn(r.minutes, 0, 100000) && intIn(r.peakMB, 0, 1000000)
+          && validStr(r.qeVersion, 20) && intIn(r.kpoints, 0, 1000000)
+          && r.uid == uid() && validHandle(r.handle) && r.at == request.time;
+      }
+      function agrees(r, e) { return r != null && math.abs(r.ePerAtom - e) <= 0.001; }
+
+      allow create: if mayWrite() && paced('j', jobId) && jobId.matches('^[a-f0-9]{32}$')
+        && d().keys().hasOnly(['phase', 'formula', 'natoms', 'cell', 'ecut', 'erho', 'settings', 'status', 'minGb', 'energy',
+             'r1', 'r2', 'r3', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt', 'createdBy', 'createdAt'])
+        && d().size() == 19
+        && nonEmptyStr(d().phase, 120) && nonEmptyStr(d().formula, 60) && intIn(d().natoms, 1, 30)
+        && nonEmptyStr(d().cell, 4000) && numIn(d().ecut, 20, 120) && numIn(d().erho, 100, 1200)
+        && nonEmptyStr(d().settings, 40) && d().status == 'open' && d().minGb == 0 && d().energy == null
+        && d().r1 == null && d().r2 == null && d().r3 == null && cleared()
+        && d().createdBy == uid() && d().createdAt == request.time;
+
+      function jobUpdateOk() {
+        let ch = request.resource.data.diff(resource.data).affectedKeys();
+        let held = old().status == 'in_work' && old().leaseUid == uid() && !expired();
+        let lease = ['status', 'leasedBy', 'leaseUid', 'leaseId', 'leasedAt'];
+        return
+          // lease: an open job or an expired lease, never by someone who already gave an energy for it
+          (d().status == 'in_work' && ch.hasAny(['leaseId']) && ch.hasOnly(lease)
+            && (old().status == 'open' || (old().status == 'in_work' && expired()))
+            && notMine(old().r1) && notMine(old().r2)
+            && d().leaseUid == uid() && validHandle(d().leasedBy) && nonEmptyStr(d().leaseId, 40)
+            && d().leasedAt == request.time)
+          // heartbeat
+          || (held && ch.hasOnly(['leasedAt']) && d().leasedAt == request.time)
+          // give it back, if need be with the memory it needs more than
+          || (held && d().status == 'open' && cleared() && ch.hasOnly(lease.concat(['minGb']))
+            && numIn(d().minGb, old().minGb, 256))
+          // first energy
+          || (held && old().r1 == null && d().status == 'open' && cleared() && ch.hasOnly(lease.concat(['r1']))
+            && validResult(d().r1))
+          // second energy: agreed if it is within 1 meV/atom of the first
+          || (held && old().r1 != null && old().r2 == null && cleared() && ch.hasOnly(lease.concat(['r2', 'energy']))
+            && validResult(d().r2)
+            && (agrees(old().r1, d().r2.ePerAtom) ? (d().status == 'agreed' && d().energy == old().r1.ePerAtom)
+                                                  : (d().status == 'open' && d().energy == null)))
+          // third energy, only after a disagreement: it must match one of the two, or the job has failed
+          || (held && old().r2 != null && old().r3 == null && cleared() && ch.hasOnly(lease.concat(['r3', 'energy']))
+            && validResult(d().r3)
+            && (agrees(old().r1, d().r3.ePerAtom) ? (d().status == 'agreed' && d().energy == old().r1.ePerAtom)
+              : agrees(old().r2, d().r3.ePerAtom) ? (d().status == 'agreed' && d().energy == old().r2.ePerAtom)
+              : (d().status == 'failed' && d().energy == null)));
+      }
+      allow update: if mayWrite() && jobUpdateOk();
+    }
+
+    // ---------- graveyard: one archive entry per refuted candidate, append-only ----------
+    match /artifacts/tc300-lab/public/data/graveyard/{unitId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow create: if mayWrite()
+        && validDocId(unitId)
+        && request.resource.data.keys().hasOnly(['unitId', 'formula', 'stage', 'summary', 'ownerUid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['unitId', 'formula', 'stage', 'summary', 'ownerUid', 'createdAt'])
+        && request.resource.data.unitId == unitId
+        && request.resource.data.ownerUid == uid()
+        && request.resource.data.createdAt == request.time
+        && nonEmptyStr(request.resource.data.formula, 60)
+        && nonEmptyStr(request.resource.data.stage, 40)
+        && validStr(request.resource.data.summary, 600)
+        && exists(candPath(unitId))
+        && get(candPath(unitId)).data.status == 'refuted'
+        && get(candPath(unitId)).data.formula == request.resource.data.formula;
+      allow update, delete: if false;
+    }
+
+    // ---------- activity feed: append-only, must point at a real candidate ----------
+    match /artifacts/tc300-lab/public/data/feed/{feedId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow create: if mayWrite() && paced('f', feedId)
+        && request.resource.data.keys().hasOnly(['route', 'unitId', 'note', 'uid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['route', 'unitId', 'note', 'uid', 'createdAt'])
+        && request.resource.data.uid == uid()
+        && request.resource.data.createdAt == request.time
+        && validHandle(request.resource.data.route)
+        && validStr(request.resource.data.note, 320)
+        && validDocId(request.resource.data.unitId)
+        && exists(candPath(request.resource.data.unitId));
+      allow update, delete: if false;
+    }
+
+    // ---------- contributors: one document per signed-in user (id = uid) ----------
+    match /artifacts/tc300-lab/public/data/contributors/{contribId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow delete: if false;
+
+      function d() { return request.resource.data; }
+      function shapeOk() {
+        return d().keys().hasOnly(['handle', 'points', 'unitsChecked', 'unitsSubmitted', 'primaryProgram', 'lastAwardAt'])
+          && d().keys().hasAll(['handle', 'points', 'unitsChecked', 'unitsSubmitted', 'primaryProgram', 'lastAwardAt'])
+          && validHandle(d().handle)
+          && d().points is int && d().unitsChecked is int && d().unitsSubmitted is int
+          && validStr(d().primaryProgram, 32);
+      }
+
+      // First award creates the document (points come from increment(), so they start small).
+      allow create: if mayWrite() && contribId == uid() && shapeOk()
+        && intIn(d().points, 0, 45)
+        && intIn(d().unitsChecked, 0, 1)
+        && intIn(d().unitsSubmitted, 0, 1)
+        && d().lastAwardAt == request.time;
+
+      allow update: if mayWrite() && contribId == uid() && shapeOk() && (
+        // Rename only.
+        d().diff(resource.data).affectedKeys().hasOnly(['handle'])
+        // Award: small increments, at most one award every 5 seconds.
+        || (
+          intIn(d().points - resource.data.points, 0, 45)
+          && intIn(d().unitsChecked - resource.data.unitsChecked, 0, 1)
+          && intIn(d().unitsSubmitted - resource.data.unitsSubmitted, 0, 1)
+          && d().lastAwardAt == request.time
+          && request.time > resource.data.lastAwardAt + duration.value(5, 's')
+        )
+      );
+    }
+
+    // ---------- Phase 2 agent API: public read, written only by the API (Admin SDK) ----------
+    // Agent reviews of candidates.
+    match /artifacts/tc300-lab/public/data/reviews/{reviewId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow write: if false;
+    }
+    // Literature atlas (claims from arXiv abstracts, short quotes).
+    match /artifacts/tc300-lab/public/data/atlas/{claimId} {
+      allow get: if true;
+      allow list: if smallList();
+      allow write: if false;
+    }
+    // ---------- Phase 2 agent API: server-only (agents, API-key hashes, invites, ideas, audit log,
+    // quotas, idempotency records, formula index, reputation events, atlas packs, config) ----------
+    match /artifacts/tc300-lab/server/{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
