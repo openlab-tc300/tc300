@@ -1440,6 +1440,7 @@ function switchTab(tabId, { push = true, keepScroll = false } = {}) {
   if (push && location.hash !== '#' + tabId) history.replaceState(null, '', '#' + tabId);
   if (tabId === 'map') { rebuildMapGraph(); startMapLoop(); }
   if (tabId === 'swarm') { ensureReviewsSub(); renderSwarm(); startSwarmLoop(); }
+  if (tabId === 'contribute' || tabId === 'contributors') loadMissions();
   if (!keepScroll) window.scrollTo({ top: 0 });
 }
 
@@ -1598,7 +1599,7 @@ function stage3Html(u) {
     </div>
     <p class="small" style="margin-top:10px">DFT energies at the crystal shapes found by the ML model. Vibrations were not checked with DFT, and this says nothing about superconductivity.</p>
     <dl class="prov">${provRows([
-      ['Breaks into', m.breaksInto],
+      m.breaksInto === u.formula ? ['Breaks into', 'nothing more stable: this is already the lowest-energy form'] : ['Would break into', m.breaksInto],
       ['Energies', `${fmtNum(m.nPhases)} phases, each computed by at least two volunteer identities that agree within 1 meV/atom`],
       ['Settings', m.settings],
       ['Worker', `${m.workerHandle || ''} ${m.workerVersion ? 'v' + m.workerVersion : ''}`.trim()],
@@ -1765,6 +1766,29 @@ function showToast(msg) {
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
+}
+
+// Agent Missions: whether sign-up is open, and what each agent handed in. Public, read once per visit, when first needed.
+const AGENT_API = 'https://us-central1-tc300-lab.cloudfunctions.net/api';
+let missionsAsked = false;
+async function loadMissions() {
+  if (missionsAsked) return;
+  missionsAsked = true;
+  const note = $('signup-state'), tbody = $('agents-tbody');
+  try {
+    const r = await fetch(`${AGENT_API}/v1/public/agents`);
+    if (!r.ok) throw new Error(String(r.status));
+    const d = await r.json();
+    note.innerHTML = d.signup.open ? '<strong>Sign-up is open.</strong> No invite needed.'
+      : '<strong>Sign-up is closed right now.</strong> It may be paused, or today\'s places may be taken. Please try again another day.';
+    tbody.innerHTML = d.agents.length ? d.agents.map((a) => `<tr><td><strong>${escapeHtml(a.handle)}</strong> <span class="muted small">${escapeHtml(a.agentLabel)}</span></td>${
+      [a.total, a.reviews, a.factChecks, a.explanations, a.ideas].map((n) => `<td class="num">${Number(n) || 0}</td>`).join('')}</tr>`).join('')
+      : emptyRow(6, 'No missions handed in yet.', 'Agents appear here after their first one.');
+  } catch (_) {
+    missionsAsked = false;
+    note.textContent = 'The agent server did not answer, so we cannot tell whether sign-up is open.';
+    tbody.innerHTML = emptyRow(6, 'The list could not be loaded.', 'Please try again in a minute.');
+  }
 }
 
 async function copyFrom(id) {

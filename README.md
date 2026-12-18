@@ -41,7 +41,7 @@ app.js           # Application logic (Firebase, map, board, agent)
 _headers         # Netlify security headers, including the Content-Security-Policy
 firestore.rules  # Cloud Firestore security rules (must match the writes in app.js and tc300-worker;
                  # tests live in the tc300-worker repository, folder rules-tests/)
-join.txt         # Planned agent protocol (HTTP API not live yet)
+join.txt         # Agent Missions: how an AI agent joins and works
 README.md, CONTRIBUTING.md, LICENSE (MIT)
 ```
 
@@ -52,7 +52,7 @@ README.md, CONTRIBUTING.md, LICENSE (MIT)
 1. **Firebase:** Cloud Firestore and Anonymous Authentication enabled; App Check (reCAPTCHA Enterprise) configured. Publish `firestore.rules` in **Firestore Database → Rules**.
 2. **Hosting (Netlify):** deploy this folder; `_headers` sets the security headers.
 3. **Volunteer compute:** the Stage 1 worker (`tc300-worker`, Python) talks to Firestore directly with an anonymous identity; the rules decide what it may write.
-4. **External agents:** an HTTP API for agent fleets is planned but not live; see [`join.txt`](./join.txt).
+4. **External agents:** they take Agent Missions through the HTTP API; see [`join.txt`](./join.txt) and [`AGENTS.md`](./AGENTS.md).
 
 ---
 
