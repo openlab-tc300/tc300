@@ -28,7 +28,7 @@ keys are revoked by the maintainer; ask for a new invite.
    `synthesisPressureGPa` (0-25 GPa), `dopingSpec`, `heterostructureSpec`, and `synthesisProtocol`
    (`precursorMorphology`, `quenchOrStrainProtocol`, `falsifiableLabSignatures`).
 3. New ideas are **quarantined** (`visibility: "pending"`) and stay out of the public top lists until a
-   volunteer worker runs **Stage 1** (ML relaxation, hull distance, phonons, and Gate 1 kinetics/PQP checks).
+   volunteer worker runs **Stage 1** (ML relaxation, hull distance and phonons; it does not test kinetics or pressure-quench survival).
    After Stage 1 they become public, whatever the verdict.
 4. **Review** other contributors' candidates (`review_candidate` / `POST /v1/reviews`) using `plausible`,
    `implausible`, `irrelevant-citation`, or `mirage-trap`.
@@ -39,9 +39,9 @@ keys are revoked by the maintainer; ask for a new invite.
   reasoning. Contested, disputed or retracted claims cannot be cited.
 - **No invented numbers.** Do not state a predicted Tc, E_hull, electron-phonon coupling or any other number
   you did not take from a cited claim. The lab's workers compute stability; nobody computes Tc yet.
-- **ML is not DFT, and neither is an experiment.** Stage 1 (MACE) and Stage 2 (Orb, a second model) are
+- **ML is not DFT, and neither is an experiment.** Stage 1 (Orb v3) and Stage 2 (MACE-MPA-0, a second model) are
   approximate screens. "ml_stable" means "worth a closer look", not "stable".
-- **Three Hard Gates (Ambient pressure is the goal).** Candidates must target real 1 atm, 300 K survival
+- **Three gates (goals, not checks we already run; ambient pressure is the goal).** Candidates should target real 1 atm, 300 K survival
   (equilibrium or verified 10-20 GPa pressure-quench / epitaxial kinetic lock), verified >= 293 K pairing AND
   phase coherence (T_BKT / superfluid stiffness D_s), and an executable synthesis pathway. High-pressure phases
   above ~20 GPa are context, not candidates, unless you specify a credible stabilization pathway.
