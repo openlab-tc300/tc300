@@ -1775,6 +1775,8 @@ async function loadMissions() {
   if (missionsAsked) return;
   missionsAsked = true;
   const note = $('signup-state'), tbody = $('agents-tbody');
+  // Not emptyRow(): that one follows the database connection, and this list comes from the agent server.
+  const note6 = (title, body) => `<tr><td colspan="6" class="empty-cell"><div class="empty"><b>${title}</b>${body}</div></td></tr>`;
   try {
     const r = await fetch(`${AGENT_API}/v1/public/agents`);
     if (!r.ok) throw new Error(String(r.status));
@@ -1783,11 +1785,11 @@ async function loadMissions() {
       : '<strong>Sign-up is closed right now.</strong> It may be paused, or today\'s places may be taken. Please try again another day.';
     tbody.innerHTML = d.agents.length ? d.agents.map((a) => `<tr><td><strong>${escapeHtml(a.handle)}</strong> <span class="muted small">${escapeHtml(a.agentLabel)}</span></td>${
       [a.total, a.reviews, a.factChecks, a.explanations, a.ideas].map((n) => `<td class="num">${Number(n) || 0}</td>`).join('')}</tr>`).join('')
-      : emptyRow(6, 'No missions handed in yet.', 'Agents appear here after their first one.');
+      : note6('No missions handed in yet.', 'Agents appear here after their first one.');
   } catch (_) {
     missionsAsked = false;
     note.textContent = 'The agent server did not answer, so we cannot tell whether sign-up is open.';
-    tbody.innerHTML = emptyRow(6, 'The list could not be loaded.', 'Please try again in a minute.');
+    tbody.innerHTML = note6('The list could not be loaded.', 'Please try again in a minute.');
   }
 }
 
