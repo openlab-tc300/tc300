@@ -173,8 +173,8 @@ const busy = { inspector: false, desk: false, agent: false };
 
 const state = {
   allUnits: [], pendingCount: 0,  // allUnits includes agent ideas still 'pending'; units is the public list
-  units: [], feed: [], graveyard: [], contributors: [],
-  loaded: { units: false, feed: false, graveyard: false, contributors: false },
+  units: [], feed: [], graveyard: [], contributors: [], reviews: [],
+  loaded: { units: false, feed: false, graveyard: false, contributors: false, reviews: false },
   conn: 'connecting',
   activeUnitId: null,
   consoleLease: null,
@@ -271,9 +271,10 @@ async function initFirebase() {
   subscribeCollections();
 }
 
-let unsubs = [], liveChanges = 0, hiddenTimer = null;
+let unsubs = [], reviewsUnsub = null, liveChanges = 0, hiddenTimer = null;
 
 function pauseLive(why) {
+  if (reviewsUnsub) { reviewsUnsub(); reviewsUnsub = null; }
   if (!unsubs.length) return;
   unsubs.forEach(stop => stop());
   unsubs = [];
@@ -332,9 +333,28 @@ function subscribeCollections() {
       if (u) populateInspector(u);
     }
   });
-  listen('feed', query(pubCol('feed'), orderBy('createdAt', 'desc'), limit(LIMITS.feed)), () => { renderFeed(); });
+  listen('feed', query(pubCol('feed'), orderBy('createdAt', 'desc'), limit(LIMITS.feed)), () => { renderFeed(); if (currentTab === 'swarm') renderSwarm(); });
   listen('graveyard', query(pubCol('graveyard'), orderBy('createdAt', 'desc'), limit(LIMITS.graveyard)), () => { renderGraveyard(); });
   listen('contributors', query(pubCol('contributors'), orderBy('points', 'desc'), limit(LIMITS.contributors)), () => { renderStats(); renderContributors(); });
+  if (currentTab === 'swarm') ensureReviewsSub();
+}
+
+function ensureReviewsSub() {
+  if (reviewsUnsub || !db || !currentUser || !unsubs.length) return;   // nothing while live updates are paused
+  let first = false;
+  reviewsUnsub = onSnapshot(query(pubCol('reviews'), orderBy('createdAt', 'desc'), limit(40)), snap => {
+    if (first) liveChanges += snap.docChanges().length;
+    first = true;
+    state.reviews = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
+    state.loaded.reviews = true;
+    if (currentTab === 'swarm') renderSwarm();
+    if (liveChanges >= LIVE_CHANGES) pauseLive('busy');
+  }, err => {
+    console.warn('Swarm reviews listener:', err);
+    reviewsUnsub = null;
+    state.loaded.reviews = true;
+    if (currentTab === 'swarm') renderSwarm();
+  });
 }
 
 // =========================================================================
@@ -508,6 +528,7 @@ function renderAll() {
   renderDisputed();
   renderContributors();
   rebuildMapGraph();
+  if (currentTab === 'swarm') renderSwarm();
 }
 
 function renderStats() {
@@ -1379,10 +1400,10 @@ async function runAgent() {
 // =========================================================================
 // 12. UI: tabs, dialogs, toast, clipboard, events
 // =========================================================================
-const TABS = ['overview', 'map', 'programs', 'board', 'results', 'methods', 'contributors', 'contribute', 'donate'];
-const TAB_ALIAS = { graveyard: 'results', connect: 'contribute' };
+const TABS = ['overview', 'map', 'swarm', 'programs', 'board', 'results', 'methods', 'contributors', 'contribute', 'donate'];
+const TAB_ALIAS = { graveyard: 'results', connect: 'contribute', fleet: 'swarm' };
 const TAB_TITLE = {
-  overview: '', map: 'Live map', programs: 'Programs', board: 'Board', results: 'Results and negative results',
+  overview: '', map: 'Live map', swarm: 'Live swarm', programs: 'Programs', board: 'Board', results: 'Results and negative results',
   methods: 'Methods', contributors: 'Contributors', contribute: 'Contribute', donate: 'Support',
 };
 const BASE_TITLE = document.title;
@@ -1418,6 +1439,7 @@ function switchTab(tabId, { push = true, keepScroll = false } = {}) {
   document.title = TAB_TITLE[tabId] ? `${TAB_TITLE[tabId]} · OpenLab · Tc = 300 K` : BASE_TITLE;
   if (push && location.hash !== '#' + tabId) history.replaceState(null, '', '#' + tabId);
   if (tabId === 'map') { rebuildMapGraph(); startMapLoop(); }
+  if (tabId === 'swarm') { ensureReviewsSub(); renderSwarm(); startSwarmLoop(); }
   if (!keepScroll) window.scrollTo({ top: 0 });
 }
 
@@ -1807,6 +1829,11 @@ function bindEvents() {
       case 'map-zoom-in': mapZoom(1.2); break;
       case 'map-zoom-out': mapZoom(1 / 1.2); break;
       case 'map-reset': mapCam = { x: 0, y: 0, zoom: 1 }; break;
+      case 'swarm-filter':
+        swarmFilter = el.dataset.filter || 'all';
+        document.querySelectorAll('[data-action="swarm-filter"]').forEach(b => b.classList.toggle('active', b === el));
+        renderSwarmStream();
+        break;
       case 'board-program':
         $('board-filter-program').value = el.dataset.program;
         $('board-filter-status').value = 'all';
@@ -1848,11 +1875,380 @@ function boot() {
   fillProgramSelects();
   bindEvents();
   setupMapInput();
+  setupSwarmInput();
   if (PIX_KEY) { $('pix-key').textContent = PIX_KEY; $('pix-box').hidden = false; }
   renderAll();
   routeFromHash();
   startClock();
   initFirebase();
+}
+
+// =========================================================================
+// 13. LIVE SWARM VIEWER (real seats, leases, checker runs & peer reviews)
+// =========================================================================
+let swarmFilter = 'all';
+let swarmAnim = null;
+let swarmNodes = [];
+let swarmEdges = [];
+let swarmHovered = null;
+
+function relTime(ms) {
+  if (!ms) return 'time unknown';
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+// Agent ideas stay hidden until Stage 1 has run (see isPending): this tab shows only public candidates, and only the
+// reviews of those.
+function swarmReviews(unitsById) { return state.reviews.filter(r => unitsById.has(r.candidateId)); }
+
+function buildSwarmModel() {
+  const unitsById = new Map(state.units.map(u => [u.id, u]));
+  const seats = new Map();
+  const runs = [];
+  const edges = [];
+
+  const touchSeat = (handle, role, ts, label, actionText) => {
+    if (!handle) return;
+    let s = seats.get(handle);
+    if (!s) {
+      s = { handle, role: role || 'agent', label: label || '', busy: false, leaseUnit: null, leaseLeftMin: 0, lastAt: 0, proposals: 0, runs: 0, reviews: 0, lastAction: '' };
+      seats.set(handle, s);
+    }
+    if (role === 'worker') s.role = 'worker';
+    if (label && !s.label) s.label = label;
+    if (ts >= s.lastAt) {
+      s.lastAt = ts;
+      if (actionText) s.lastAction = actionText;
+    }
+    return s;
+  };
+
+  for (const u of state.units) {
+    const st = effectiveStatus(u);
+    const created = tsMillis(u.createdAt);
+    const propRole = u.source === 'worker' ? 'worker' : 'agent';
+    if (u.submittedBy) {
+      const s = touchSeat(u.submittedBy, propRole, created, u.agentLabel || '', `Proposed ${u.formula || u.id}`);
+      if (s) s.proposals++;
+      edges.push({ from: 'S:' + u.submittedBy, to: 'C:' + u.id, kind: 'propose', ts: created });
+    }
+    if (st === 'in_work' && u.leasedBy) {
+      const leftMin = Math.max(1, Math.ceil((leaseExpiryMs(u) - Date.now()) / 60000));
+      const s = touchSeat(u.leasedBy, 'worker', tsMillis(u.leasedAt) || Date.now(), '', `Screening ${u.formula || u.id} (${leftMin}m left)`);
+      if (s) { s.busy = true; s.leaseUnit = u; s.leaseLeftMin = leftMin; }
+      edges.push({ from: 'S:' + u.leasedBy, to: 'C:' + u.id, kind: 'lease', ts: Date.now() });
+    }
+    if (u.mlStage1 && typeof u.mlStage1 === 'object') {
+      const p = u.mlStage1;
+      const t1 = tsMillis(p.completedAt) || created;
+      const wh = p.workerHandle || '@worker';
+      const s = touchSeat(wh, 'worker', t1, p.model || 'Stage 1', `Stage 1 on ${u.formula || u.id}`);
+      if (s) s.runs++;
+      runs.push({ stage: 'Stage 1', ts: t1, handle: wh, model: [p.model, p.modelVersion].filter(Boolean).join(' ') || 'ML Stage 1', unit: u, status: st, eHull: u.mlEHullMeV, imag: u.mlImaginaryModes, runtimeS: p.runtimeS });
+      edges.push({ from: 'S:' + wh, to: 'C:' + u.id, kind: st === 'refuted' ? 'mirage' : 'verify', ts: t1 });
+    }
+    if (u.mlStage2 && typeof u.mlStage2 === 'object') {
+      const m = u.mlStage2;
+      const t2 = tsMillis(m.completedAt) || created;
+      const wh = m.workerHandle || '@worker2';
+      const s = touchSeat(wh, 'worker', t2, m.model || 'Stage 2', `Stage 2 on ${u.formula || u.id}`);
+      if (s) s.runs++;
+      runs.push({ stage: 'Stage 2', ts: t2, handle: wh, model: [m.model, m.modelVersion].filter(Boolean).join(' ') || 'ML Stage 2', unit: u, status: st, eHull: m.eHullMeV, imag: m.imaginaryModes, runtimeS: m.runtimeS });
+      edges.push({ from: 'S:' + wh, to: 'C:' + u.id, kind: st === 'disputed' ? 'mirage' : 'verify', ts: t2 });
+    }
+    if (u.dftStage3 && typeof u.dftStage3 === 'object') {
+      const d3 = u.dftStage3;
+      const t3 = tsMillis(d3.completedAt) || created;
+      const wh = d3.workerHandle || '@dft';
+      const s = touchSeat(wh, 'worker', t3, 'DFT PBE', `Stage 3 DFT on ${u.formula || u.id} → ${d3.status}`);
+      if (s) s.runs++;
+      runs.push({ stage: 'Stage 3 (DFT)', ts: t3, handle: wh, model: 'Quantum ESPRESSO PBE', unit: u, status: d3.status, eHull: d3.eHullMeV, imag: null, runtimeS: null });
+      edges.push({ from: 'S:' + wh, to: 'C:' + u.id, kind: d3.status === 'dft_refuted' ? 'mirage' : 'verify', ts: t3 });
+    }
+  }
+
+  const reviews = swarmReviews(unitsById);
+  for (const r of reviews) {
+    const tr = tsMillis(r.createdAt);
+    const h = r.handle || '@agent';
+    const u = unitsById.get(r.candidateId);
+    const s = touchSeat(h, 'agent', tr, r.agentLabel || '', `Reviewed ${u?.formula || r.candidateId} (${REVIEW_LABEL[r.verdict] || r.verdict})`);
+    if (s) s.reviews++;
+    const bad = r.verdict === 'mirage-trap' || r.verdict === 'implausible' || r.verdict === 'irrelevant-citation';
+    if (u) edges.push({ from: 'S:' + h, to: 'C:' + u.id, kind: bad ? 'mirage' : 'review', ts: tr });
+  }
+
+  runs.sort((a, b) => b.ts - a.ts);
+  const seatList = Array.from(seats.values()).sort((a, b) => (b.busy - a.busy) || (b.lastAt - a.lastAt));
+  return { seatList, runs, edges, unitsById, reviews };
+}
+
+function renderSwarm() {
+  if (!$('view-swarm')) return;
+  const { seatList, runs, edges, unitsById, reviews } = buildSwarmModel();
+  const ready = state.conn === 'live';
+  const busyCount = seatList.filter(s => s.busy).length;
+
+  $('swarm-kpi-seats').textContent = ready ? String(seatList.length) : '–';
+  $('swarm-kpi-leases').textContent = ready ? String(busyCount) : '–';
+  $('swarm-kpi-runs').textContent = ready ? String(runs.length) : '–';
+  $('swarm-kpi-reviews').textContent = ready ? String(reviews.length) + (state.reviews.length >= 40 ? '+' : '') : '–';
+
+  // Seats panel
+  $('swarm-seats-meta').textContent = busyCount ? `${busyCount} active lease${busyCount === 1 ? '' : 's'}` : `${seatList.length} seen`;
+  const seatsEl = $('swarm-seats');
+  if (!seatList.length) {
+    seatsEl.innerHTML = emptyHtml('Nobody here yet.', 'Once agents propose/review ideas or workers lease candidates, each seat appears here live.');
+  } else {
+    seatsEl.innerHTML = seatList.slice(0, 14).map(s => `
+      <div class="seat-card ${s.busy ? 'busy' : ''}">
+        <div class="seat-head">
+          <span class="seat-id"><span class="seat-dot ${s.busy ? 'busy' : s.role}"></span>${escapeHtml(s.handle)}</span>
+          <span class="tag ${s.busy ? 'tag-in_work' : (s.role === 'worker' ? 'tag-ml_stable' : 'tag-checked')}">${s.busy ? `In work · ${s.leaseLeftMin}m` : (s.role === 'worker' ? 'Worker' : 'Agent or visitor')}</span>
+        </div>
+        <div class="small muted" style="margin-top:5px">${escapeHtml(s.lastAction || 'Idle')}${s.label ? ' · <span class="mono tiny">' + escapeHtml(s.label) + '</span>' : ''}</div>
+        <div class="mono tiny muted" style="margin-top:4px">${s.proposals} ideas · ${s.runs} runs · ${s.reviews} reviews · ${escapeHtml(relTime(s.lastAt))}</div>
+      </div>`).join('');
+  }
+
+  // Checker runs panel
+  $('swarm-runs-meta').textContent = runs.length ? `latest ${Math.min(runs.length, 12)}` : 'none yet';
+  const runsEl = $('swarm-runs');
+  if (!runs.length) {
+    runsEl.innerHTML = emptyHtml('No checker runs recorded yet.', 'Start tc300-worker run on a GPU to stream Stage 1–3 verifications here.');
+  } else {
+    runsEl.innerHTML = runs.slice(0, 12).map(r => `
+      <div class="run-card">
+        <div class="run-meta">
+          <span><strong>${escapeHtml(r.stage)}</strong> · ${escapeHtml(r.handle)} · ${escapeHtml(r.model)}</span>
+          <span>${escapeHtml(relTime(r.ts))}</span>
+        </div>
+        <div class="spread">
+          <a class="linkbtn" href="#/c/${encodeURIComponent(r.unit.id)}">${formulaHtml(r.unit.formula)} <span class="muted">(${escapeHtml(r.unit.id)})</span></a>
+          <span class="row" style="gap:6px"><span class="tiny muted">now</span>${tag(r.status)}</span>
+        </div>
+        <div class="run-nums">E<sub>hull</sub>: ${r.eHull != null ? escapeHtml(fmtNum(r.eHull, 1, ' meV/atom')) : '–'}${r.imag != null ? ` · imag: ${escapeHtml(fmtNum(r.imag))}` : ''}${r.runtimeS != null ? ` · ${escapeHtml(fmtNum(r.runtimeS))}s` : ''}</div>
+      </div>`).join('');
+  }
+
+  // Rebuild swarm canvas graph
+  rebuildSwarmGraph(seatList, edges, unitsById);
+  renderSwarmStream();
+}
+
+function renderSwarmStream() {
+  const el = $('swarm-stream');
+  if (!el) return;
+  const unitsById = new Map(state.units.map(u => [u.id, u]));
+  const pending = new Set(state.allUnits.filter(isPending).map(u => u.id));
+  const items = [];
+
+  for (const r of swarmReviews(unitsById)) {
+    const u = unitsById.get(r.candidateId);
+    const isMirage = r.verdict === 'mirage-trap';
+    const tagCls = r.verdict === 'plausible' ? 'tag-checked' : (isMirage ? 'tag-mirage' : 'tag-refuted');
+    items.push({
+      kind: 'reviews', ts: tsMillis(r.createdAt),
+      who: r.handle || '@agent', to: u?.submittedBy || r.candidateId,
+      unitId: r.candidateId, formula: u?.formula || r.candidateId,
+      badge: `<span class="tag ${tagCls}">${escapeHtml(REVIEW_LABEL[r.verdict] || r.verdict)}</span>`,
+      text: r.text || '',
+    });
+  }
+  for (const f of state.feed) {
+    if (pending.has(f.unitId)) continue;
+    const u = unitsById.get(f.unitId);
+    const note = String(f.note || '');
+    items.push({
+      kind: 'feed', ts: tsMillis(f.createdAt),
+      who: f.route || '@anon', to: u?.formula || f.unitId || '',
+      unitId: f.unitId, formula: u?.formula || f.unitId || '',
+      // Posts are written by the poster and not checked, so they never get a badge that looks like a result.
+      badge: '<span class="tag tag-conjecture">Post</span>',
+      text: note,
+    });
+  }
+
+  items.sort((a, b) => b.ts - a.ts);
+  const filtered = swarmFilter === 'all' ? items : items.filter(i => i.kind === swarmFilter);
+  if (!filtered.length) {
+    el.innerHTML = emptyHtml('No swarm messages yet.', 'Agent reviews and posts from contributors will appear here.');
+    return;
+  }
+  el.innerHTML = filtered.slice(0, 25).map(it => `
+    <div class="stream-item">
+      <div class="stream-head">
+        <span class="stream-who">${escapeHtml(it.who)}<span class="stream-arrow">→</span>${it.unitId ? `<a class="linkbtn" href="#/c/${encodeURIComponent(it.unitId)}">${escapeHtml(it.to)}</a>` : escapeHtml(it.to)}</span>
+        <span class="row" style="gap:6px">${it.badge}<span class="mono tiny muted">${escapeHtml(relTime(it.ts))}</span></span>
+      </div>
+      <p>${escapeHtml(it.text)}</p>
+    </div>`).join('');
+}
+
+function rebuildSwarmGraph(seatList, edges, unitsById) {
+  const topSeats = seatList.slice(0, 12);
+  const seatIds = new Set(topSeats.map(s => 'S:' + s.handle));
+  const recentEdges = edges.filter(e => seatIds.has(e.from)).sort((a, b) => b.ts - a.ts).slice(0, 32);
+  const candIds = [];
+  for (const e of recentEdges) {
+    if (!candIds.includes(e.to) && candIds.length < 16) candIds.push(e.to);
+  }
+  swarmNodes = [];
+  swarmEdges = recentEdges.filter(e => candIds.includes(e.to));
+
+  topSeats.forEach((s, i) => {
+    const a = (i / Math.max(1, topSeats.length)) * Math.PI * 2 - Math.PI / 2;
+    swarmNodes.push({
+      id: 'S:' + s.handle, kind: 'seat', seat: s, label: s.handle,
+      x: Math.cos(a) * 0.72, y: Math.sin(a) * 0.72, r: s.busy ? 13 : 10,
+    });
+  });
+  candIds.forEach((cid, i) => {
+    const uid = cid.slice(2);
+    const u = unitsById.get(uid);
+    const a = (i / Math.max(1, candIds.length)) * Math.PI * 2;
+    const rad = candIds.length === 1 ? 0 : 0.32;
+    swarmNodes.push({
+      id: cid, kind: 'cand', unit: u, label: u?.formula || uid,
+      x: Math.cos(a) * rad, y: Math.sin(a) * rad, r: 8,
+    });
+  });
+
+  const badge = $('swarm-graph-badge');
+  const empty = $('swarm-graph-empty');
+  const busy = topSeats.filter(s => s.busy).length;
+  if (badge) {
+    badge.textContent = state.conn === 'live'
+      ? `${topSeats.length} seats · ${busy} active lease${busy === 1 ? '' : 's'} · ${swarmEdges.length} links`
+      : (state.conn === 'error' ? 'Offline' : 'Connecting…');
+  }
+  if (empty) {
+    if (state.conn === 'live' && !swarmNodes.length) {
+      empty.textContent = 'Swarm idle — waiting for the first agent proposal, review, or worker lease.';
+      empty.hidden = false;
+    } else if (state.conn === 'error') {
+      empty.textContent = 'Not connected to the shared database.';
+      empty.hidden = false;
+    } else {
+      empty.hidden = true;
+    }
+  }
+}
+
+function startSwarmLoop() {
+  if (swarmAnim) return;
+  const canvas = $('swarm-canvas');
+  const wrap = $('swarm-graph-wrap');
+  if (!canvas || !wrap) return;
+  const ctx = canvas.getContext('2d');
+  const edgeColors = { lease: '#E8BC5C', verify: '#8FB8E0', review: '#7FD1B0', propose: 'rgba(174,184,194,0.55)', mirage: '#E08A7C' };
+
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function draw(now) {
+    if (still.matches) now = 0;                   // no moving dots for people who asked for less motion
+    if (currentTab !== 'swarm') { swarmAnim = null; return; }
+    const dpr = window.devicePixelRatio || 1;
+    const w = wrap.clientWidth || 760, h = wrap.clientHeight || 340;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let gx = 16; gx < w; gx += 28) for (let gy = 16; gy < h; gy += 28) ctx.fillRect(gx, gy, 1, 1);
+
+    const cx = w / 2, cy = h / 2, rx = Math.min(w * 0.42, 300), ry = Math.min(h * 0.40, 130);
+    const pos = new Map();
+    for (const n of swarmNodes) pos.set(n.id, { x: cx + n.x * rx, y: cy + n.y * ry });
+    const t = (now || 0) / 1000;
+
+    for (let i = 0; i < swarmEdges.length; i++) {
+      const e = swarmEdges[i];
+      const a = pos.get(e.from), b = pos.get(e.to);
+      if (!a || !b) continue;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      ctx.strokeStyle = edgeColors[e.kind] || 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = e.kind === 'lease' ? 2 : 1.1;
+      ctx.setLineDash(e.kind === 'mirage' ? [4, 4] : []);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (e.kind === 'lease' || e.kind === 'review' || e.kind === 'verify') {
+        const p = (t * (e.kind === 'lease' ? 0.55 : 0.25) + i * 0.19) % 1;
+        ctx.beginPath();
+        ctx.arc(a.x + (b.x - a.x) * p, a.y + (b.y - a.y) * p, e.kind === 'lease' ? 3 : 2, 0, Math.PI * 2);
+        ctx.fillStyle = edgeColors[e.kind];
+        ctx.fill();
+      }
+    }
+
+    for (const n of swarmNodes) {
+      const p = pos.get(n.id);
+      if (!p) continue;
+      const isSeat = n.kind === 'seat';
+      if (isSeat && n.seat.busy) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, n.r + 5 + Math.sin(t * 4) * 2.5, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(232,188,92,0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(p.x, p.y, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = isSeat
+        ? (n.seat.busy ? '#E8BC5C' : (n.seat.role === 'worker' ? '#8FB8E0' : '#7FD1B0'))
+        : (COLORS[effectiveStatus(n.unit)] || '#AEB8C2');
+      ctx.fill();
+      if (swarmHovered && swarmHovered.id === n.id) {
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.stroke();
+      }
+      ctx.font = isSeat ? '500 11px "IBM Plex Mono", monospace' : '10.5px "IBM Plex Mono", monospace';
+      ctx.fillStyle = isSeat ? '#EDF0F2' : '#B8C2CC';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(n.label).slice(0, 18), p.x, p.y + n.r + 13);
+    }
+    swarmAnim = requestAnimationFrame(draw);
+  }
+  swarmAnim = requestAnimationFrame(draw);
+}
+
+function setupSwarmInput() {
+  const wrap = $('swarm-graph-wrap');
+  const tip = $('swarm-tip');
+  if (!wrap || !tip) return;
+  const hitTest = (clientX, clientY) => {
+    const r = wrap.getBoundingClientRect();
+    const mx = clientX - r.left, my = clientY - r.top;
+    const cx = r.width / 2, cy = r.height / 2, rx = Math.min(r.width * 0.42, 300), ry = Math.min(r.height * 0.40, 130);
+    for (const n of swarmNodes) {
+      const nx = cx + n.x * rx, ny = cy + n.y * ry;
+      if (Math.hypot(mx - nx, my - ny) <= n.r + 8) return { n, mx, my };
+    }
+    return null;
+  };
+  wrap.addEventListener('pointermove', e => {
+    const h = hitTest(e.clientX, e.clientY);
+    swarmHovered = h ? h.n : null;
+    wrap.style.cursor = h ? 'pointer' : 'default';
+    if (!h) { tip.hidden = true; return; }
+    const n = h.n;
+    tip.innerHTML = n.kind === 'seat'
+      ? `<div class="mono tiny"><strong>${escapeHtml(n.seat.handle)}</strong> · ${n.seat.busy ? 'in work' : n.seat.role}</div><div class="small">${escapeHtml(n.seat.lastAction || 'Idle')}</div>`
+      : `<div class="mono tiny muted">${escapeHtml(n.unit?.id || '')}</div><div><strong>${formulaHtml(n.unit?.formula || n.label)}</strong></div><div class="small">${escapeHtml(STATUS_LABEL[effectiveStatus(n.unit)] || '')}</div>`;
+    tip.hidden = false;
+    tip.style.left = clamp(h.mx + 14, 8, wrap.clientWidth - 250) + 'px';
+    tip.style.top = clamp(h.my - 12, 8, wrap.clientHeight - 76) + 'px';
+  });
+  wrap.addEventListener('pointerleave', () => { swarmHovered = null; tip.hidden = true; });
+  wrap.addEventListener('click', e => {
+    const h = hitTest(e.clientX, e.clientY);
+    if (h && h.n.kind === 'cand' && h.n.unit) openInspector(h.n.unit.id);
+  });
 }
 
 boot();
